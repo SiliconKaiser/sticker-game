@@ -158,17 +158,17 @@ namespace StickerGame.Tests
             Session session = TestLevels.Room();
             Piece piece = TestLevels.LoosePiece(session, 0);
             Group g = TestLevels.Hold(session, piece, rotation: 0);
-            int tolerance = session.SnapToleranceCells(g);
-            Assert.GreaterOrEqual(tolerance, 4);
+            int tolerance = session.SnapToleranceMm(g);
+            Assert.GreaterOrEqual(tolerance, 80);
 
-            Int2 nearAim = piece.Centroid + new Int2(tolerance - 1, 0);
+            Int2 nearAim = session.CenterMm(piece.Centroid) + new Int2(tolerance - 1, 0);
             PlacementPreview preview = session.PreviewPlacement(0, nearAim, 1000);
             Assert.AreEqual(PlacementKind.Correct, preview.Kind);
             Assert.AreEqual(Int2.Zero, preview.Offset);
 
             Assert.IsTrue(session.Place(0, nearAim, 1000));
             Assert.AreEqual(GroupState.Correct, g.State);
-            Assert.AreEqual(piece.Id, session.PieceAt(0, piece.Cells[0]));
+            Assert.AreEqual(piece.Id, session.PieceAt(0, session.CenterMm(piece.Cells[0])));
             Assert.IsFalse(session.Peel(g.Id), "Correct pieces are permanent.");
             Assert.That(session.DrainEvents().Any(e => e.Kind == GameEventKind.PlacedCorrect));
         }
@@ -179,11 +179,11 @@ namespace StickerGame.Tests
             Session session = TestLevels.Room();
             Piece piece = TestLevels.LoosePiece(session, 0);
             TestLevels.Hold(session, piece, rotation: 1);
-            Assert.AreNotEqual(PlacementKind.Correct, session.PreviewPlacement(0, piece.Centroid, 1000).Kind);
+            Assert.AreNotEqual(PlacementKind.Correct, session.PreviewPlacement(0, session.CenterMm(piece.Centroid), 1000).Kind);
 
             session.Rotate(-1);
-            Assert.AreNotEqual(PlacementKind.Correct, session.PreviewPlacement(1, piece.Centroid, 1000).Kind);
-            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, piece.Centroid, 1000).Kind);
+            Assert.AreNotEqual(PlacementKind.Correct, session.PreviewPlacement(1, session.CenterMm(piece.Centroid), 1000).Kind);
+            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, session.CenterMm(piece.Centroid), 1000).Kind);
         }
 
         [Test]
@@ -192,8 +192,8 @@ namespace StickerGame.Tests
             Session session = TestLevels.Room();
             Piece piece = TestLevels.LoosePiece(session, 0);
             TestLevels.Hold(session, piece, rotation: 0);
-            Assert.AreEqual(PlacementKind.OutOfReach, session.PreviewPlacement(0, piece.Centroid, 1501).Kind);
-            Assert.IsFalse(session.Place(0, piece.Centroid, 1501));
+            Assert.AreEqual(PlacementKind.OutOfReach, session.PreviewPlacement(0, session.CenterMm(piece.Centroid), 1501).Kind);
+            Assert.IsFalse(session.Place(0, session.CenterMm(piece.Centroid), 1501));
         }
 
         [Test]
@@ -204,19 +204,19 @@ namespace StickerGame.Tests
             Piece blocker = session.Pieces.First(p => p.HomeWall == 1 &&
                                                      session.GroupOfPiece(p.Id).State == GroupState.Loose);
             TestLevels.Hold(session, blocker, rotation: 0);
-            Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, target.Centroid, 1000).Kind);
-            Assert.IsTrue(session.Place(0, target.Centroid, 1000));
+            Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000).Kind);
+            Assert.IsTrue(session.Place(0, session.CenterMm(target.Centroid), 1000));
             Assert.AreEqual(GroupState.Misplaced, session.GroupOfPiece(blocker.Id).State);
 
             TestLevels.Hold(session, target, rotation: 0);
-            Assert.AreEqual(PlacementKind.Blocked, session.PreviewPlacement(0, target.Centroid, 1000).Kind);
-            Assert.IsFalse(session.Place(0, target.Centroid, 1000));
+            Assert.AreEqual(PlacementKind.Blocked, session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000).Kind);
+            Assert.IsFalse(session.Place(0, session.CenterMm(target.Centroid), 1000));
 
             // Peel the blocker off and the spot is free again.
             Assert.IsTrue(session.Peel(session.GroupOfPiece(blocker.Id).Id));
             session.SelectSlot(0);
             Assert.AreEqual(target.Id, session.GetGroup(session.SelectedGroup).Pieces[0]);
-            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, target.Centroid, 1000).Kind);
+            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000).Kind);
         }
 
         [Test]
@@ -234,16 +234,51 @@ namespace StickerGame.Tests
         }
 
         [Test]
+        public void MisplacedStickersGoExactlyWhereAimed()
+        {
+            Session session = TestLevels.Room();
+            Piece piece = TestLevels.LoosePiece(session, 1);
+            TestLevels.Hold(session, piece, rotation: 1);
+            Int2 aim = TestLevels.FreeAim(session, 0, piece, 1);
+            Assert.AreNotEqual(0, aim.X % session.Config.CellMm, "the aim is between cell centres");
+            Assert.IsTrue(session.Place(0, aim, 1000));
+
+            Group group = session.GroupOfPiece(piece.Id);
+            Assert.AreEqual(GroupState.Misplaced, group.State);
+            Assert.AreEqual(aim, session.PosedCenter(piece.Centroid, 1, group.Offset), "its centroid is at the aim");
+            foreach (Int2 cell in piece.Cells)
+                Assert.AreEqual(piece.Id, session.PieceAt(0, session.PosedCenter(cell, 1, group.Offset)));
+        }
+
+        [Test]
+        public void StickersMayTouchButNotOverlapByAMillimetre()
+        {
+            // A small size limit keeps the neighbors from joining, so the overlap rule decides.
+            Session session = TestLevels.Room(new GameConfig { MaxGroupDiameterMm = 300 });
+            (Piece a, Piece b, Int2 shift) = TestLevels.NeighborPairWithFreeShift(session, 0);
+            Int2 toward = TestLevels.StepFromTo(b, a);
+            TestLevels.Hold(session, a, rotation: 0);
+            Assert.IsTrue(session.Place(0, session.CenterMm(a.Centroid + shift), 1000));
+
+            TestLevels.Hold(session, b, rotation: 0);
+            Int2 touching = session.CenterMm(b.Centroid + shift);
+            Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, touching, 1000).Kind);
+            Assert.AreEqual(PlacementKind.Invalid, session.PreviewPlacement(0, touching + toward, 1000).Kind);
+            Assert.AreEqual(PlacementKind.Misplaced,
+                session.PreviewPlacement(0, touching - toward, 1000).Kind, "a millimetre gap is fine");
+        }
+
+        [Test]
         public void NeighborsJoinIntoAGroupThatMovesAndSnapsAsOne()
         {
             Session session = TestLevels.Room();
             (Piece a, Piece b, Int2 shift) = TestLevels.NeighborPairWithFreeShift(session, 0);
 
             TestLevels.Hold(session, a, rotation: 0);
-            Assert.IsTrue(session.Place(0, a.Centroid + shift, 1000));
+            Assert.IsTrue(session.Place(0, session.CenterMm(a.Centroid + shift), 1000));
             TestLevels.Hold(session, b, rotation: 0);
             // Slightly off: still within half a piece width.
-            Int2 aim = b.Centroid + shift + new Int2(1, -1);
+            Int2 aim = session.CenterMm(b.Centroid + shift) + new Int2(23, -17);
             Assert.AreEqual(PlacementKind.Join, session.PreviewPlacement(0, aim, 1000).Kind);
             session.DrainEvents();
             Assert.IsTrue(session.Place(0, aim, 1000));
@@ -256,11 +291,11 @@ namespace StickerGame.Tests
 
             // Peel the pair and stick it into its own spot in one go.
             Assert.IsTrue(session.Peel(group.Id));
-            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, group.Centroid, 1000).Kind);
-            Assert.IsTrue(session.Place(0, group.Centroid, 1000));
+            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, session.CenterMm(group.Centroid), 1000).Kind);
+            Assert.IsTrue(session.Place(0, session.CenterMm(group.Centroid), 1000));
             Assert.AreEqual(GroupState.Correct, group.State);
-            Assert.AreEqual(a.Id, session.PieceAt(0, a.Cells[0]));
-            Assert.AreEqual(b.Id, session.PieceAt(0, b.Cells[0]));
+            Assert.AreEqual(a.Id, session.PieceAt(0, session.CenterMm(a.Cells[0])));
+            Assert.AreEqual(b.Id, session.PieceAt(0, session.CenterMm(b.Cells[0])));
         }
 
         [Test]
@@ -272,9 +307,9 @@ namespace StickerGame.Tests
                                                       !a.Neighbors.Contains(p.Id) &&
                                                       session.GroupOfPiece(p.Id).State == GroupState.Loose);
             TestLevels.Hold(session, a, rotation: 0);
-            Assert.IsTrue(session.Place(0, a.Centroid + shift, 1000));
+            Assert.IsTrue(session.Place(0, session.CenterMm(a.Centroid + shift), 1000));
             TestLevels.Hold(session, stranger, rotation: 0);
-            PlacementPreview preview = session.PreviewPlacement(0, stranger.Centroid + shift, 1000);
+            PlacementPreview preview = session.PreviewPlacement(0, session.CenterMm(stranger.Centroid + shift), 1000);
             Assert.AreNotEqual(PlacementKind.Join, preview.Kind);
         }
 
@@ -284,9 +319,9 @@ namespace StickerGame.Tests
             Session session = TestLevels.Room(new GameConfig { MaxGroupDiameterMm = 300 });
             (Piece a, Piece b, Int2 shift) = TestLevels.NeighborPairWithFreeShift(session, 0);
             TestLevels.Hold(session, a, rotation: 0);
-            Assert.IsTrue(session.Place(0, a.Centroid + shift, 1000));
+            Assert.IsTrue(session.Place(0, session.CenterMm(a.Centroid + shift), 1000));
             TestLevels.Hold(session, b, rotation: 0);
-            Assert.AreNotEqual(PlacementKind.Join, session.PreviewPlacement(0, b.Centroid + shift, 1000).Kind);
+            Assert.AreNotEqual(PlacementKind.Join, session.PreviewPlacement(0, session.CenterMm(b.Centroid + shift), 1000).Kind);
         }
 
         [Test]
@@ -295,9 +330,9 @@ namespace StickerGame.Tests
             Session session = TestLevels.Room();
             (Piece a, Piece b, Int2 shift) = TestLevels.NeighborPairWithFreeShift(session, 0);
             TestLevels.Hold(session, a, rotation: 0);
-            Assert.IsTrue(session.Place(0, a.Centroid + shift, 1000));
+            Assert.IsTrue(session.Place(0, session.CenterMm(a.Centroid + shift), 1000));
             TestLevels.Hold(session, b, rotation: 1);
-            Assert.AreNotEqual(PlacementKind.Join, session.PreviewPlacement(0, b.Centroid + shift, 1000).Kind);
+            Assert.AreNotEqual(PlacementKind.Join, session.PreviewPlacement(0, session.CenterMm(b.Centroid + shift), 1000).Kind);
         }
 
         [Test]
@@ -311,7 +346,7 @@ namespace StickerGame.Tests
                     if (session.GroupOfPiece(piece.Id).State == GroupState.Correct)
                         continue;
                     TestLevels.Hold(session, piece, rotation: 0);
-                    Assert.IsTrue(session.Place(w, piece.Centroid, 1000), $"piece {piece.Id}");
+                    Assert.IsTrue(session.Place(w, session.CenterMm(piece.Centroid), 1000), $"piece {piece.Id}");
                 }
                 Assert.IsTrue(session.IsSectionComplete(w));
                 Assert.That(session.DrainEvents().Count(e => e.Kind == GameEventKind.SectionCompleted && e.Wall == w),
@@ -369,15 +404,31 @@ namespace StickerGame.Tests
             return group;
         }
 
-        /// <summary>An aim where the held piece sticks misplaced.</summary>
+        /// <summary>An aim (wall mm, off the cell centres) where the held piece sticks misplaced.</summary>
         public static Int2 FreeAim(Session session, int wall, Piece held, int rotation)
         {
             WallSpec spec = session.Walls[wall];
             for (int y = 0; y < spec.Height; y++)
             for (int x = 0; x < spec.Width; x++)
-                if (session.PreviewPlacement(wall, new Int2(x, y), 1000).Kind == PlacementKind.Misplaced)
-                    return new Int2(x, y);
+            {
+                Int2 aim = session.CenterMm(new Int2(x, y)) + new Int2(7, -3);
+                if (session.PreviewPlacement(wall, aim, 1000).Kind == PlacementKind.Misplaced)
+                    return aim;
+            }
             Assert.Fail($"No free spot for piece {held.Id} at rotation {rotation}.");
+            return default;
+        }
+
+        /// <summary>A one-millimetre step from a cell of <paramref name="from"/> into a cell of <paramref name="to"/> next to it.</summary>
+        public static Int2 StepFromTo(Piece from, Piece to)
+        {
+            var target = new HashSet<Int2>(to.Cells);
+            var steps = new[] { new Int2(1, 0), new Int2(-1, 0), new Int2(0, 1), new Int2(0, -1) };
+            foreach (Int2 cell in from.Cells)
+            foreach (Int2 step in steps)
+                if (target.Contains(cell + step))
+                    return step;
+            Assert.Fail($"Pieces {from.Id} and {to.Id} don't touch.");
             return default;
         }
 
@@ -398,7 +449,7 @@ namespace StickerGame.Tests
                         continue;
                     var shift = new Int2(dx, dy);
                     bool fits = a.Cells.Concat(b.Cells).All(c =>
-                        spec.IsMural(c + shift) && session.PieceAt(wall, c + shift) < 0);
+                        spec.IsMural(c + shift) && session.PieceAt(wall, session.CenterMm(c + shift)) < 0);
                     if (fits)
                         return (a, b, shift);
                 }

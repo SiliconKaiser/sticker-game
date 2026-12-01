@@ -161,11 +161,11 @@ namespace StickerGame.Game
             }
         }
 
-        /// <summary>Where a group's centroid sits in its wall frame for a pose.</summary>
+        /// <summary>Where a group's centroid cell centre sits in its wall frame for a pose (offset in wall mm).</summary>
         public Vector3 WallLocal(Int2 centroid, int rotation, Int2 offset, float lift)
         {
-            Int2 at = Int2.Rotate(centroid, rotation) + offset;
-            return new Vector3((at.X + 0.5f) * _cell, (at.Y + 0.5f) * _cell, -lift);
+            Int2 at = _session.PosedCenter(centroid, rotation, offset);
+            return new Vector3(at.X / 1000f, at.Y / 1000f, -lift);
         }
 
         public void Hold(int groupId, Transform hand)

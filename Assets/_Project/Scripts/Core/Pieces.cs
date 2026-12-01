@@ -52,7 +52,8 @@ namespace StickerGame.Core
 
     /// <summary>
     /// One or more pieces that move as one. A single loose piece is a group of one; groups only grow on a wall and
-    /// never split. All pieces of a group share one pose: wall point = Rotate(mural cell, Rotation) + Offset.
+    /// never split. All pieces of a group share one pose: a mural cell's centre goes to
+    /// Rotate(its centre in mm, Rotation) + Offset, in wall mm (Session.PosedCenter).
     /// </summary>
     public sealed class Group
     {
@@ -66,6 +67,7 @@ namespace StickerGame.Core
         public int Rotation;
         /// <summary>The wall it's on (Misplaced or Correct); -1 otherwise.</summary>
         public int Wall = -1;
+        /// <summary>In wall mm; zero for a group in its own spot.</summary>
         public Int2 Offset;
 
         public Group(int id, int homeWall)

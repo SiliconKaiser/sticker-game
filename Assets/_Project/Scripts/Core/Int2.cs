@@ -3,8 +3,8 @@ using System;
 namespace StickerGame.Core
 {
     /// <summary>
-    /// An integer point or vector in wall cells. Cell (x, y) covers [x, x+1) × [y, y+1); x grows to the right and y
-    /// upward as seen from inside the room.
+    /// An integer point or vector: in mural cells (cell (x, y) covers [x, x+1) × [y, y+1)) or in wall millimetres,
+    /// depending on use. x grows to the right and y upward as seen from inside the room.
     /// </summary>
     public readonly struct Int2 : IEquatable<Int2>
     {

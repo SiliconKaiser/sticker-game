@@ -26,6 +26,7 @@ namespace StickerGame.Core
         public readonly PlacementKind Kind;
         public readonly int Wall;
         public readonly int Rotation;
+        /// <summary>In wall millimetres (see Group.Offset).</summary>
         public readonly Int2 Offset;
         /// <summary>For Join: the groups it merges with; the first one survives.</summary>
         public readonly int[] JoinGroups;
@@ -50,13 +51,31 @@ namespace StickerGame.Core
     /// <summary>
     /// The whole game state and its rules: walls, pieces, groups and the player's hand. The Unity layer calls the
     /// actions below and renders the state and the events they queue.
+    /// <para>
+    /// Positions on a wall are whole millimetres ("wall mm"), origin at the mural's lower-left corner, so stickers go
+    /// exactly where they're aimed. Pieces are made of mural cells (CellMm squares); a stuck cell is the same square
+    /// centred wherever its group's pose puts it.
+    /// </para>
     /// </summary>
     public sealed class Session
     {
+        /// <summary>A cell of a stuck piece: a CellMm square centred at Center (wall mm).</summary>
+        readonly struct StuckCell
+        {
+            public readonly int PieceId;
+            public readonly Int2 Center;
+
+            public StuckCell(int pieceId, Int2 center)
+            {
+                PieceId = pieceId;
+                Center = center;
+            }
+        }
+
         readonly GameConfig _config;
         readonly WallSpec[] _walls;
         readonly CutResult[] _cuts;
-        readonly int[][] _occupancy; // per wall cell: the piece id stuck there, or -1
+        readonly List<StuckCell>[][] _cover; // per wall cell: the stuck cells that cover part of it (null = none)
         readonly int[] _correctCount;
         readonly Piece[] _pieces;
         readonly Group[] _groups; // by id; null once merged away
@@ -77,18 +96,18 @@ namespace StickerGame.Core
         Session(GameConfig config, WallSpec[] walls, CutResult[] cuts, Pcg32 levelRng, Pcg32 scatterRng,
             int[] surfaceWeights)
         {
+            if (config.CellMm <= 0 || config.CellMm % 2 != 0)
+                throw new ArgumentException($"CellMm must be positive and even (cell centres are whole mm), not {config.CellMm}.");
             _config = config;
             _walls = walls;
             _cuts = cuts;
-            _occupancy = new int[walls.Length][];
+            _cover = new List<StuckCell>[walls.Length][];
             _correctCount = new int[walls.Length];
 
             var pieces = new List<Piece>();
             for (int w = 0; w < walls.Length; w++)
             {
-                _occupancy[w] = new int[walls[w].CellCount];
-                for (int i = 0; i < _occupancy[w].Length; i++)
-                    _occupancy[w][i] = -1;
+                _cover[w] = new List<StuckCell>[walls[w].CellCount];
                 pieces.AddRange(BuildPieces(w, walls[w], cuts[w], pieces.Count));
             }
             _pieces = pieces.ToArray();
@@ -245,9 +264,29 @@ namespace StickerGame.Core
             }
         }
 
-        /// <summary>The piece stuck on this wall cell, or -1.</summary>
-        public int PieceAt(int wall, Int2 cell) =>
-            _walls[wall].InBounds(cell.X, cell.Y) ? _occupancy[wall][_walls[wall].Index(cell.X, cell.Y)] : -1;
+        /// <summary>The piece stuck on this wall point (wall mm), or -1.</summary>
+        public int PieceAt(int wall, Int2 pointMm)
+        {
+            int cellMm = _config.CellMm, half = cellMm / 2;
+            int x = FloorDivide(pointMm.X, cellMm), y = FloorDivide(pointMm.Y, cellMm);
+            if (!_walls[wall].InBounds(x, y))
+                return -1;
+            List<StuckCell> cover = _cover[wall][_walls[wall].Index(x, y)];
+            if (cover == null)
+                return -1;
+            foreach (StuckCell stuck in cover)
+                if (pointMm.X >= stuck.Center.X - half && pointMm.X < stuck.Center.X + half &&
+                    pointMm.Y >= stuck.Center.Y - half && pointMm.Y < stuck.Center.Y + half)
+                    return stuck.PieceId;
+            return -1;
+        }
+
+        /// <summary>The centre of a mural cell, in wall mm.</summary>
+        public Int2 CenterMm(Int2 cell) =>
+            new Int2(cell.X * _config.CellMm + _config.CellMm / 2, cell.Y * _config.CellMm + _config.CellMm / 2);
+
+        /// <summary>Where a mural cell's centre goes on the wall (wall mm) for a pose.</summary>
+        public Int2 PosedCenter(Int2 cell, int rotation, Int2 offsetMm) => Int2.Rotate(CenterMm(cell), rotation) + offsetMm;
 
         public int CorrectCount(int wall) => _correctCount[wall];
         public int PieceCount(int wall) => _cuts[wall].PieceCount;
@@ -255,11 +294,11 @@ namespace StickerGame.Core
         public bool HandFull => _hand.Count >= _config.HandCapacity;
         public int SelectedGroup => SelectedSlot >= 0 ? _hand[SelectedSlot] : -1;
 
-        /// <summary>Half the held item's mean piece width, in cells.</summary>
-        public int SnapToleranceCells(Group group)
+        /// <summary>Half the held item's mean piece width, in mm.</summary>
+        public int SnapToleranceMm(Group group)
         {
             int meanArea = group.CellCount / group.Pieces.Count;
-            return Math.Max(1, ISqrt(meanArea) * _config.SnapTolerancePercentOfWidth / 100);
+            return Math.Max(1, ISqrt(meanArea) * _config.CellMm * _config.SnapTolerancePercentOfWidth / 100);
         }
 
         public List<GameEvent> DrainEvents()
@@ -288,7 +327,7 @@ namespace StickerGame.Core
             if (group.State != GroupState.Misplaced || HandFull)
                 return false;
             int wall = group.Wall;
-            SetOccupancy(group, wall, group.Rotation, group.Offset, set: false);
+            SetCover(group, wall, group.Rotation, group.Offset, stuck: false);
             group.Wall = -1;
             TakeIntoHand(group);
             _events.Add(new GameEvent(GameEventKind.Peeled, group.Id, wall));
@@ -355,9 +394,10 @@ namespace StickerGame.Core
         // ------------------------------------------------------------------ placing
 
         /// <summary>
-        /// What sticking the selected item at <paramref name="aim"/> (the wall cell under the crosshair, where the item's
-        /// centroid goes) would do. Snaps to the item's own spot or to misplaced groups it belongs next to when the aim
-        /// is within half a piece width and the rotation matches; otherwise it sticks exactly where aimed.
+        /// What sticking the selected item at <paramref name="aim"/> (the wall point under the crosshair, in wall mm,
+        /// where the item's centroid goes) would do. Snaps to the item's own spot or to misplaced groups it belongs
+        /// next to when the aim is within half a piece width and the rotation matches; otherwise it sticks exactly
+        /// where aimed.
         /// </summary>
         public PlacementPreview PreviewPlacement(int wall, Int2 aim, int distanceMm)
         {
@@ -368,12 +408,12 @@ namespace StickerGame.Core
 
             Group held = GetGroup(_hand[SelectedSlot]);
             int rotation = held.Rotation;
-            long tolerance = SnapToleranceCells(held);
+            long tolerance = SnapToleranceMm(held);
             long toleranceSquared = tolerance * tolerance;
             Int2 centroid = held.Centroid;
 
             // Its own spot.
-            if (wall == held.HomeWall && rotation == 0 && aim.DistanceSquared(centroid) <= toleranceSquared)
+            if (wall == held.HomeWall && rotation == 0 && aim.DistanceSquared(CenterMm(centroid)) <= toleranceSquared)
             {
                 return Fits(held, wall, 0, Int2.Zero) == Fit.Ok
                     ? new PlacementPreview(PlacementKind.Correct, wall, 0, Int2.Zero)
@@ -388,7 +428,7 @@ namespace StickerGame.Core
                 if (other == null || other.State != GroupState.Misplaced || other.Wall != wall ||
                     other.Rotation != rotation || other.HomeWall != held.HomeWall)
                     continue;
-                long d = aim.DistanceSquared(Int2.Rotate(centroid, rotation) + other.Offset);
+                long d = aim.DistanceSquared(PosedCenter(centroid, rotation, other.Offset));
                 if (d <= toleranceSquared && d < nearestDistance && AreAdjacent(held, other))
                 {
                     nearest = other;
@@ -408,13 +448,13 @@ namespace StickerGame.Core
             }
 
             // Exactly where aimed.
-            Int2 offset = aim - Int2.Rotate(centroid, rotation);
+            Int2 offset = aim - Int2.Rotate(CenterMm(centroid), rotation);
             return Fits(held, wall, rotation, offset) == Fit.Ok
                 ? new PlacementPreview(PlacementKind.Misplaced, wall, rotation, offset)
                 : new PlacementPreview(PlacementKind.Invalid, wall, rotation, offset);
         }
 
-        /// <summary>Sticks the selected item as PreviewPlacement describes; false when it can't go there.</summary>
+        /// <summary>Sticks the selected item as PreviewPlacement describes (aim in wall mm); false when it can't go there.</summary>
         public bool Place(int wall, Int2 aim, int distanceMm)
         {
             PlacementPreview preview = PreviewPlacement(wall, aim, distanceMm);
@@ -476,7 +516,7 @@ namespace StickerGame.Core
             group.Wall = group.HomeWall;
             group.Rotation = 0;
             group.Offset = Int2.Zero;
-            SetOccupancy(group, group.Wall, 0, Int2.Zero, set: true);
+            SetCover(group, group.Wall, 0, Int2.Zero, stuck: true);
             _correctCount[group.Wall] += group.Pieces.Count;
         }
 
@@ -486,7 +526,7 @@ namespace StickerGame.Core
             group.Wall = wall;
             group.Rotation = rotation;
             group.Offset = offset;
-            SetOccupancy(group, wall, rotation, offset, set: true);
+            SetCover(group, wall, rotation, offset, stuck: true);
         }
 
         void MergeInto(Group survivor, Group merged)
@@ -499,15 +539,34 @@ namespace StickerGame.Core
             _groups[merged.Id] = null;
         }
 
-        void SetOccupancy(Group group, int wall, int rotation, Int2 offset, bool set)
+        void SetCover(Group group, int wall, int rotation, Int2 offset, bool stuck)
         {
             WallSpec spec = _walls[wall];
             foreach (int pieceId in group.Pieces)
             foreach (Int2 cell in _pieces[pieceId].Cells)
             {
-                Int2 at = Int2.Rotate(cell, rotation) + offset;
-                _occupancy[wall][spec.Index(at.X, at.Y)] = set ? pieceId : -1;
+                Int2 center = PosedCenter(cell, rotation, offset);
+                CoveredCells(center, out int x0, out int y0, out int x1, out int y1);
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    int i = spec.Index(x, y);
+                    if (stuck)
+                        (_cover[wall][i] ??= new List<StuckCell>()).Add(new StuckCell(pieceId, center));
+                    else if (_cover[wall][i].RemoveAll(c => c.PieceId == pieceId) == 0)
+                        throw new InvalidOperationException($"Piece {pieceId} wasn't stuck on cell ({x}, {y}).");
+                }
             }
+        }
+
+        /// <summary>The wall cells a square centred at a wall-mm point covers part of.</summary>
+        void CoveredCells(Int2 center, out int x0, out int y0, out int x1, out int y1)
+        {
+            int cellMm = _config.CellMm, half = cellMm / 2;
+            x0 = FloorDivide(center.X - half, cellMm);
+            y0 = FloorDivide(center.Y - half, cellMm);
+            x1 = FloorDivide(center.X + half - 1, cellMm);
+            y1 = FloorDivide(center.Y + half - 1, cellMm);
         }
 
         enum Fit
@@ -517,21 +576,36 @@ namespace StickerGame.Core
             Overlaps
         }
 
+        /// <summary>
+        /// Whether a group fits at a pose: every cell on the mural (no edge, window or furniture under any part of it)
+        /// and no cell overlapping a stuck cell. Squares that only touch don't overlap.
+        /// </summary>
         Fit Fits(Group group, int wall, int rotation, Int2 offset)
         {
             WallSpec spec = _walls[wall];
-            int[] occupancy = _occupancy[wall];
+            int cellMm = _config.CellMm;
             foreach (int pieceId in group.Pieces)
             foreach (Int2 cell in _pieces[pieceId].Cells)
             {
-                Int2 at = Int2.Rotate(cell, rotation) + offset;
-                if (!spec.IsMural(at))
-                    return Fit.OffMural;
-                if (occupancy[spec.Index(at.X, at.Y)] >= 0)
-                    return Fit.Overlaps;
+                Int2 center = PosedCenter(cell, rotation, offset);
+                CoveredCells(center, out int x0, out int y0, out int x1, out int y1);
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (!spec.IsMural(x, y))
+                        return Fit.OffMural;
+                    List<StuckCell> cover = _cover[wall][spec.Index(x, y)];
+                    if (cover == null)
+                        continue;
+                    foreach (StuckCell stuck in cover)
+                        if (Math.Abs(stuck.Center.X - center.X) < cellMm && Math.Abs(stuck.Center.Y - center.Y) < cellMm)
+                            return Fit.Overlaps;
+                }
             }
             return Fit.Ok;
         }
+
+        static int FloorDivide(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
 
         bool AreAdjacent(Group a, Group b)
         {

@@ -32,8 +32,9 @@ names here):
 - **Unity layer** (`Assets/_Project/Scripts/Game`, an assembly that references the core) only reads input, turns it
   into core actions and renders state and events. It must never change game state directly or decide rules.
 - **Determinism:** the core gets randomness only from its own seeded generator (e.g. a PCG32 implementation in the
-  core) — no `System.Random`, `UnityEngine.Random`, wall-clock time or floats in rule logic. Same seed + input log
-  must replay to the same state.
+  core) — no `System.Random`, `UnityEngine.Random` or wall-clock time, and whole numbers (not floats) for rule
+  logic. Use fine units rather than coarse steps when something should feel continuous: wall positions are whole
+  millimetres. Same seed + input log must replay to the same state.
 - **Tunable numbers** go in a config type in the core (defaults = the design doc's values). No magic numbers in rule
   code.
 - **Every rule change gets EditMode tests** in `Assets/_Project/Tests/EditMode` (its own test assembly).
@@ -45,7 +46,8 @@ names here):
 Names in use:
 
 - Core assembly `StickerGame.Core` (namespace `StickerGame.Core`): `Session` (state and rules), `MuralCutter` (power-diagram
-  cutting), `GameConfig`, `Levels` (wall specs), `Pcg32`. Tests: `StickerGame.Tests.EditMode`.
+  cutting), `GameConfig`, `Levels` (wall specs), `Pcg32`. Pieces are made of 20 mm mural cells; positions on a wall
+  are whole millimetres ("wall mm", `Session.CenterMm` / `PosedCenter`). Tests: `StickerGame.Tests.EditMode`.
 - Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
   everything at runtime), `Room` (room geometry from the wall specs), `PieceArt`, `StickerViews`, `Ghost`, `PlayerRig`.
 - Editor assembly `StickerGame.GameEditor`: `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**).

@@ -32,7 +32,8 @@ namespace StickerGame.Game
         {
             public TargetKind Kind;
             public int Wall;
-            public Int2 Cell;
+            /// <summary>For a wall: the point under the crosshair, in wall mm.</summary>
+            public Int2 AimMm;
             public int DistanceMm;
             /// <summary>The loose group, or the group stuck on the aimed wall cell; -1 if none.</summary>
             public int Group;
@@ -203,7 +204,7 @@ namespace StickerGame.Game
             _target = Aim();
             bool holding = _session.SelectedSlot >= 0;
             _preview = holding && !_inspecting && _target.Kind == TargetKind.Wall
-                ? _session.PreviewPlacement(_target.Wall, _target.Cell, _target.DistanceMm)
+                ? _session.PreviewPlacement(_target.Wall, _target.AimMm, _target.DistanceMm)
                 : new PlacementPreview(PlacementKind.None);
             if (_preview.HasPose)
                 _ghost.Show(_preview, _session.GetGroup(_session.SelectedGroup), _views, _room, _cell);
@@ -293,11 +294,11 @@ namespace StickerGame.Game
         Target WallTarget(int wall, RaycastHit hit)
         {
             Vector3 local = _room.WallFrames[wall].InverseTransformPoint(hit.point);
-            var cell = new Int2(Mathf.FloorToInt(local.x / _cell), Mathf.FloorToInt(local.y / _cell));
-            int piece = _session.PieceAt(wall, cell);
+            var aim = new Int2(Mathf.RoundToInt(local.x * 1000f), Mathf.RoundToInt(local.y * 1000f));
+            int piece = _session.PieceAt(wall, aim);
             return new Target
             {
-                Kind = TargetKind.Wall, Wall = wall, Cell = cell, Point = hit.point, Normal = hit.normal,
+                Kind = TargetKind.Wall, Wall = wall, AimMm = aim, Point = hit.point, Normal = hit.normal,
                 DistanceMm = Mathf.RoundToInt(hit.distance * 1000f),
                 Group = piece >= 0 ? _session.GroupOfPiece(piece).Id : -1
             };
@@ -353,7 +354,7 @@ namespace StickerGame.Game
                 case TargetKind.Wall:
                     if (_preview.CanPlace)
                     {
-                        _session.Place(_target.Wall, _target.Cell, _target.DistanceMm);
+                        _session.Place(_target.Wall, _target.AimMm, _target.DistanceMm);
                         return;
                     }
                     if (_target.Group >= 0 && _target.DistanceMm <= _config.ReachMm &&
@@ -725,7 +726,7 @@ namespace StickerGame.Game
                 Piece target = LoosePieceNear(game, 0, new Vector2(0.4f, 0.7f));
                 Piece blocker = LoosePieceNear(game, 2, new Vector2(0.5f, 0.5f));
                 Hold(game, blocker, rotation: 1);
-                var aim = new Int2(target.Centroid.X + 3, target.Centroid.Y - 2);
+                Int2 aim = session.CenterMm(new Int2(target.Centroid.X + 3, target.Centroid.Y - 2)) + new Int2(7, -4);
                 if (!session.Place(0, aim, 1000))
                     throw new InvalidOperationException("The blocker didn't fit.");
                 game.ProcessEvents();
@@ -742,9 +743,9 @@ namespace StickerGame.Game
                 Hold(game, a, rotation: 0);
                 Int2 shift = Spots(wall).Select(spot => spot - a.Centroid).First(s =>
                     s.DistanceSquared(Int2.Zero) > 400 &&
-                    session.PreviewPlacement(1, a.Centroid + s, 1000).Kind == PlacementKind.Misplaced &&
-                    b.Cells.All(c => wall.IsMural(c + s) && session.PieceAt(1, c + s) < 0));
-                session.Place(1, a.Centroid + shift, 1000);
+                    session.PreviewPlacement(1, session.CenterMm(a.Centroid + s), 1000).Kind == PlacementKind.Misplaced &&
+                    b.Cells.All(c => wall.IsMural(c + s) && session.PieceAt(1, session.CenterMm(c + s)) < 0));
+                session.Place(1, session.CenterMm(a.Centroid + shift), 1000);
                 game.ProcessEvents();
                 Hold(game, b, rotation: 0);
                 Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 2);
@@ -773,23 +774,22 @@ namespace StickerGame.Game
                     if (session.GroupOfPiece(piece.Id).State != GroupState.Loose || rng.NextDouble() > 0.65)
                         continue;
                     Hold(game, piece, rotation: 0);
-                    session.Place(piece.HomeWall, piece.Centroid, 1000);
+                    session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000);
                     game.ProcessEvents();
                 }
                 // A misplaced pair on the north wall.
                 Piece a = session.Pieces.First(p => p.HomeWall == 1 && session.GroupOfPiece(p.Id).State == GroupState.Loose &&
                                                     p.Neighbors.Any(n => session.GroupOfPiece(n).State == GroupState.Loose));
                 Piece b = session.Pieces[a.Neighbors.First(n => session.GroupOfPiece(n).State == GroupState.Loose)];
-                foreach (Int2 aim in Spots(session.Walls[0]))
+                foreach (Int2 spot in Spots(session.Walls[0]))
                 {
                     Hold(game, a, rotation: 1);
-                    if (session.Place(0, aim, 1000))
+                    if (session.Place(0, session.CenterMm(spot) + new Int2(9, 3), 1000))
                     {
                         game.ProcessEvents();
                         Group placed = session.GroupOfPiece(a.Id);
                         Hold(game, b, rotation: 1);
-                        Int2 offset = placed.Offset;
-                        session.Place(0, Int2.Rotate(b.Centroid, 1) + offset, 1000);
+                        session.Place(0, session.PosedCenter(b.Centroid, 1, placed.Offset), 1000);
                         game.ProcessEvents();
                         break;
                     }
@@ -816,7 +816,7 @@ namespace StickerGame.Game
                     if (session.GroupOfPiece(piece.Id).State != GroupState.Loose)
                         continue;
                     Hold(game, piece, rotation: 0);
-                    session.Place(1, piece.Centroid, 1000);
+                    session.Place(1, session.CenterMm(piece.Centroid), 1000);
                     game.ProcessEvents();
                 }
                 game._player.SetPose(new Vector3(1.0f, 0f, 1.8f), 90f, -5f);
