@@ -50,7 +50,7 @@ Names in use:
   everything at runtime), `Room` (room geometry from the wall specs), `PieceArt`, `StickerViews`, `Ghost`, `PlayerRig`.
 - Editor assembly `StickerGame.GameEditor`: `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**).
 - Mural images are JPEGs saved as `Assets/_Project/Resources/Murals/*.bytes` (read at runtime with `LoadImage`).
-- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|join|inspect|hand|progress|complete> -seed N`.
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|join|inspect|hand|progress|complete|stick> -seed N`.
 
 ## How this project is synced
 

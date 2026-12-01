@@ -40,11 +40,28 @@ namespace StickerGame.Game
             Body.mass = 0.05f;
             Body.linearDamping = 1.2f;
             Body.angularDamping = 1.5f;
-            Body.interpolation = RigidbodyInterpolation.Interpolate;
             Body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         }
 
         public Transform Transform => Root.transform;
+
+        /// <summary>
+        /// Hands the group to the code that poses it. Interpolation is only for flying after a toss: while it's on,
+        /// physics owns the transform and ignores direct moves (a stuck sticker would stay where the hand was).
+        /// </summary>
+        public void MakeKinematic()
+        {
+            Body.isKinematic = true;
+            Body.interpolation = RigidbodyInterpolation.None;
+        }
+
+        public void MakeDynamic(Vector3 velocity, Vector3 angularVelocity)
+        {
+            Body.isKinematic = false;
+            Body.interpolation = RigidbodyInterpolation.Interpolate;
+            Body.linearVelocity = velocity;
+            Body.angularVelocity = angularVelocity;
+        }
     }
 
     /// <summary>Creates and poses the sticker GameObjects to match the core's groups.</summary>
@@ -130,7 +147,7 @@ namespace StickerGame.Game
                 throw new InvalidOperationException($"Group {groupId} is {group.State}, not on a wall.");
             GroupView view = Get(groupId);
             bool correct = group.State == GroupState.Correct;
-            view.Body.isKinematic = true;
+            view.MakeKinematic();
             view.Root.SetActive(true);
             view.Transform.SetParent(_room.WallFrames[group.Wall], false);
             view.Transform.localPosition = WallLocal(group.Centroid, group.Rotation, group.Offset,
@@ -154,7 +171,7 @@ namespace StickerGame.Game
         public void Hold(int groupId, Transform hand)
         {
             GroupView view = Get(groupId);
-            view.Body.isKinematic = true;
+            view.MakeKinematic();
             view.Transform.SetParent(hand, true);
             foreach (PieceView piece in view.Pieces)
             {
@@ -168,7 +185,7 @@ namespace StickerGame.Game
         {
             GroupView view = Get(groupId);
             view.Root.SetActive(true);
-            view.Body.isKinematic = true;
+            view.MakeKinematic();
             view.Transform.SetParent(_parent, true);
             view.Transform.SetPositionAndRotation(position, FlatRotation(yaw, _session.GetGroup(groupId).Rotation));
             SetLoosePhysics(view);
@@ -184,10 +201,8 @@ namespace StickerGame.Game
             view.Root.SetActive(true);
             view.Transform.SetParent(_parent, true);
             SetLoosePhysics(view);
-            view.Body.isKinematic = false;
-            view.Body.linearVelocity = velocity;
-            view.Body.angularVelocity = new Vector3(UnityEngine.Random.Range(-3f, 3f), UnityEngine.Random.Range(-1f, 1f),
-                UnityEngine.Random.Range(-3f, 3f));
+            view.MakeDynamic(velocity, new Vector3(UnityEngine.Random.Range(-3f, 3f), UnityEngine.Random.Range(-1f, 1f),
+                UnityEngine.Random.Range(-3f, 3f)));
             if (!view.Root.TryGetComponent(out SettleWatcher _))
                 view.Root.AddComponent<SettleWatcher>();
             view.Root.GetComponent<SettleWatcher>().Restart();
@@ -245,6 +260,7 @@ namespace StickerGame.Game
                 (Time.time - _started > 1f && _body.linearVelocity.sqrMagnitude < 0.0004f))
             {
                 _body.isKinematic = true;
+                _body.interpolation = RigidbodyInterpolation.None;
                 enabled = false;
             }
         }

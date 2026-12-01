@@ -654,6 +654,9 @@ namespace StickerGame.Game
                     case "complete":
                         Complete(game);
                         break;
+                    case "stick":
+                        game.StartCoroutine(StickAfterCarrying(game));
+                        break;
                     default:
                         throw new ArgumentException($"Unknown scenario {name}.");
                 }
@@ -696,6 +699,24 @@ namespace StickerGame.Game
                 Piece piece = LoosePieceNear(game, wall, new Vector2(0.5f, 0.7f));
                 Hold(game, piece, rotation: 0);
                 Face(game, wall, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f) + offset / game._cell, 1.0f);
+            }
+
+            /// <summary>
+            /// Carries a piece around for a while (so physics steps while it's in the hand), then sticks it on another
+            /// wall with a real click, as a player would.
+            /// </summary>
+            static IEnumerator StickAfterCarrying(GameController game)
+            {
+                Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
+                Face(game, 2, new Vector2(80f, 60f), 1.2f);
+                for (int i = 0; i < 30; i++)
+                    yield return null;
+                Face(game, 1, new Vector2(30f, 80f), 1.0f);
+                yield return null;
+                yield return null;
+                if (!game._preview.CanPlace)
+                    throw new InvalidOperationException($"Can't stick it there: {game._preview.Kind}.");
+                game.Click();
             }
 
             static void Blocked(GameController game)
