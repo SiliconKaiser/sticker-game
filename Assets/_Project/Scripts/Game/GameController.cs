@@ -1,0 +1,807 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using StickerGame.Core;
+using UnityEngine;
+
+namespace StickerGame.Game
+{
+    /// <summary>
+    /// Builds the room and the stickers, turns input into core actions and renders the results: the held item, the
+    /// placement ghost, effects and the HUD. Lives on the "Game" object in Assets/Scenes/Room.unity.
+    /// </summary>
+    public sealed class GameController : MonoBehaviour
+    {
+        /// <summary>Fixed, so the mural is cut the same way every session; the scatter changes each time.</summary>
+        const ulong LevelSeed = 20261201;
+        const float InspectDegreesPerPixel = 0.3f;
+        static readonly Vector3 HandPosition = new Vector3(0.3f, -0.3f, 0.72f);
+        static readonly Quaternion HandRotation = Quaternion.Euler(12f, -14f, 0f);
+
+        enum TargetKind
+        {
+            None,
+            Wall,
+            Loose,
+            Surface,
+            Other
+        }
+
+        struct Target
+        {
+            public TargetKind Kind;
+            public int Wall;
+            public Int2 Cell;
+            public int DistanceMm;
+            /// <summary>The loose group, or the group stuck on the aimed wall cell; -1 if none.</summary>
+            public int Group;
+            public Vector3 Point;
+            public Vector3 Normal;
+        }
+
+        GameConfig _config;
+        Session _session;
+        Room _room;
+        StickerViews _views;
+        PlayerRig _player;
+        Ghost _ghost;
+        GlowEffects _glow;
+        Controls _controls;
+        float _cell;
+        bool _ready;
+        bool _scripted;
+
+        Target _target;
+        PlacementPreview _preview;
+        string _prompt = "";
+        bool _showHelp = true;
+        bool _inspecting;
+        float _inspectBlend;
+        float _inspectYaw, _inspectPitch;
+        readonly List<(string Text, float Until)> _toasts = new List<(string, float)>();
+        GUIStyle _label, _centered, _big, _small;
+
+        IEnumerator Start()
+        {
+            // Let the loading message draw before the (blocking) build.
+            yield return null;
+            yield return null;
+            Build();
+            _ready = true;
+            string scenario = Argument("-scenario");
+            if (scenario != null)
+            {
+                _scripted = true;
+                Scenarios.Run(scenario, this);
+            }
+        }
+
+        void OnDestroy() => _controls?.Dispose();
+
+        // ------------------------------------------------------------------ build
+
+        void Build()
+        {
+            float started = Time.realtimeSinceStartup;
+            _config = new GameConfig();
+            _cell = _config.CellMm / 1000f;
+            WallSpec[] walls = Levels.ChildrensRoom();
+            MuralImage[] images = walls.Select(w => new MuralImage(w)).ToArray();
+            int[][] colors = walls.Select((w, i) => images[i].CellColors(w)).ToArray();
+
+            _room = Room.Build(walls, _cell);
+            _player = PlayerRig.Create(_room.PlayerStart, _room.PlayerStartYaw);
+            string seedArgument = Argument("-seed");
+            ulong scatterSeed = seedArgument != null ? ulong.Parse(seedArgument) : (ulong)DateTime.Now.Ticks;
+            _session = Session.Create(_config, walls, colors, LevelSeed, scatterSeed,
+                _room.ScatterAreas.Select(a => a.WeightCm2).ToArray());
+            float cut = Time.realtimeSinceStartup;
+
+            var art = new PieceArt[_session.Pieces.Count];
+            var firstId = new int[walls.Length];
+            for (int w = 0; w < walls.Length; w++)
+                firstId[w] = _session.Pieces.First(p => p.HomeWall == w).Id;
+            foreach (Piece piece in _session.Pieces)
+            {
+                int w = piece.HomeWall;
+                art[piece.Id] = PieceArt.Build(piece, piece.Id - firstId[w], _session.Cuts[w], firstId[w], images[w], _cell);
+            }
+
+            _views = new StickerViews(_session, _room, art, _cell, _player.Controller);
+            foreach (Group group in _session.Groups.Where(g => g.State == GroupState.Correct).ToList())
+                _views.PoseOnWall(group.Id);
+            Scatter();
+
+            _ghost = new Ghost();
+            _glow = gameObject.AddComponent<GlowEffects>();
+            _controls = new Controls();
+            _session.DrainEvents();
+            Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; cut in {cut - started:F2} s, " +
+                      $"art and views in {Time.realtimeSinceStartup - cut:F2} s; scatter seed {scatterSeed}.");
+        }
+
+        /// <summary>
+        /// Lays the loose pieces where the core scattered them, on the furniture or floor below each spot. Pieces that
+        /// overlap earlier ones sit a hair higher, so piles don't flicker.
+        /// </summary>
+        void Scatter()
+        {
+            Physics.SyncTransforms();
+            var placed = new List<Vector3>();
+            foreach (ScatterSpot spot in _session.Scatter)
+            {
+                ScatterArea area = _room.ScatterAreas[spot.Surface];
+                float x = Mathf.Lerp(area.Min.x, area.Max.x, spot.UPermille / 1000f);
+                float z = Mathf.Lerp(area.Min.y, area.Max.y, spot.VPermille / 1000f);
+                float y = SurfaceBelow(new Vector3(x, Room.Height - 0.2f, z));
+                int below = placed.Count(p => Mathf.Abs(p.y - y) < 0.1f && new Vector2(p.x - x, p.z - z).sqrMagnitude < 0.16f);
+                var position = new Vector3(x, y + 0.002f + below * 0.0012f, z);
+                _views.LayFlat(spot.Group, position, spot.YawDegrees);
+                placed.Add(new Vector3(x, y, z));
+            }
+        }
+
+        /// <summary>The height of the room or furniture surface below a point, ignoring stickers.</summary>
+        static float SurfaceBelow(Vector3 from)
+        {
+            RaycastHit[] hits = Physics.RaycastAll(from, Vector3.down, Room.Height, ~0, QueryTriggerInteraction.Ignore);
+            float best = 0f, bestDistance = float.MaxValue;
+            foreach (RaycastHit hit in hits)
+                if (!(hit.collider is CharacterController) && !hit.collider.TryGetComponent(out PieceView _) &&
+                    hit.distance < bestDistance)
+                {
+                    bestDistance = hit.distance;
+                    best = hit.point.y;
+                }
+            return best;
+        }
+
+        // ------------------------------------------------------------------ frame
+
+        void Update()
+        {
+            if (!_ready)
+                return;
+
+            if (_controls.Help.WasPressedThisFrame())
+                _showHelp = !_showHelp;
+            if (!_scripted && !UpdateCursor())
+            {
+                _ghost.Hide();
+                UpdateHand();
+                return;
+            }
+
+            HandleHandKeys();
+            bool holding = _session.SelectedSlot >= 0;
+            _inspecting = holding && (_scriptedInspect || _controls.Inspect.IsPressed());
+            Vector2 look = _scripted ? Vector2.zero : _controls.Look.ReadValue<Vector2>();
+            if (_inspecting)
+            {
+                _inspectYaw = Mathf.Clamp(_inspectYaw - look.x * InspectDegreesPerPixel, -75f, 75f);
+                _inspectPitch = Mathf.Clamp(_inspectPitch + look.y * InspectDegreesPerPixel, -75f, 75f);
+            }
+            else if (!_scripted)
+            {
+                _player.Look(look);
+                _player.Move(_controls.Move.ReadValue<Vector2>(), Time.deltaTime);
+            }
+
+            Refresh();
+            if (!_inspecting && _controls.Click.WasPressedThisFrame())
+                Click();
+            if (!_inspecting && _controls.Toss.WasPressedThisFrame())
+                Toss();
+            ProcessEvents();
+            UpdateHand();
+        }
+
+        /// <summary>Re-reads the aim, the placement preview, the ghost and the prompt.</summary>
+        void Refresh()
+        {
+            _target = Aim();
+            bool holding = _session.SelectedSlot >= 0;
+            _preview = holding && !_inspecting && _target.Kind == TargetKind.Wall
+                ? _session.PreviewPlacement(_target.Wall, _target.Cell, _target.DistanceMm)
+                : new PlacementPreview(PlacementKind.None);
+            if (_preview.HasPose)
+                _ghost.Show(_preview, _session.GetGroup(_session.SelectedGroup), _views, _room, _cell);
+            else
+                _ghost.Hide();
+            _prompt = Prompt();
+        }
+
+        /// <summary>Locks the cursor on click, frees it on Escape. Returns whether the game has the mouse.</summary>
+        bool UpdateCursor()
+        {
+            if (_controls.Release.WasPressedThisFrame())
+                Cursor.lockState = CursorLockMode.None;
+            if (Cursor.lockState == CursorLockMode.Locked)
+                return true;
+            if (_controls.Click.WasPressedThisFrame())
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+            else
+            {
+                Cursor.visible = true;
+            }
+            return false;
+        }
+
+        void HandleHandKeys()
+        {
+            if (_controls.RotateLeft.WasPressedThisFrame())
+                _session.Rotate(1);
+            if (_controls.RotateRight.WasPressedThisFrame())
+                _session.Rotate(-1);
+            if (_controls.CyclePrevious.WasPressedThisFrame())
+                _session.Cycle(-1);
+            if (_controls.CycleNext.WasPressedThisFrame())
+                _session.Cycle(1);
+            float scroll = _controls.Scroll.ReadValue<float>();
+            if (Mathf.Abs(scroll) > 0.01f)
+                _session.Cycle(scroll > 0 ? -1 : 1);
+            for (int i = 0; i < _controls.Slots.Length; i++)
+                if (_controls.Slots[i].WasPressedThisFrame())
+                    _session.SelectSlot(i);
+        }
+
+        Target Aim()
+        {
+            Transform eye = _player.Camera.transform;
+            RaycastHit[] hits = Physics.RaycastAll(eye.position, eye.forward, 5f, ~0, QueryTriggerInteraction.Collide);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (RaycastHit hit in hits)
+            {
+                if (hit.collider == _player.Controller)
+                    continue;
+                if (hit.collider.TryGetComponent(out PieceView piece))
+                {
+                    Group group = _session.GroupOfPiece(piece.PieceId);
+                    if (group.IsOnWall)
+                        return WallTarget(group.Wall, hit);
+                    if (group.State != GroupState.Loose)
+                        continue;
+                    Vector3 local = piece.transform.InverseTransformPoint(hit.point);
+                    if (!piece.Art.IsOpaqueAt(new Vector2(local.x, local.y)))
+                        continue;
+                    return new Target
+                    {
+                        Kind = TargetKind.Loose, Group = group.Id, Point = hit.point, Normal = hit.normal,
+                        DistanceMm = Mathf.RoundToInt(hit.distance * 1000f)
+                    };
+                }
+                if (hit.collider.isTrigger)
+                    continue;
+                if (hit.collider.TryGetComponent(out WallSurface wall))
+                    return WallTarget(wall.Wall, hit);
+                return new Target
+                {
+                    Kind = hit.collider.TryGetComponent(out SetDownSurface _) && hit.normal.y > 0.7f
+                        ? TargetKind.Surface
+                        : TargetKind.Other,
+                    Group = -1, Point = hit.point, Normal = hit.normal,
+                    DistanceMm = Mathf.RoundToInt(hit.distance * 1000f)
+                };
+            }
+            return new Target { Kind = TargetKind.None, Group = -1 };
+        }
+
+        Target WallTarget(int wall, RaycastHit hit)
+        {
+            Vector3 local = _room.WallFrames[wall].InverseTransformPoint(hit.point);
+            var cell = new Int2(Mathf.FloorToInt(local.x / _cell), Mathf.FloorToInt(local.y / _cell));
+            int piece = _session.PieceAt(wall, cell);
+            return new Target
+            {
+                Kind = TargetKind.Wall, Wall = wall, Cell = cell, Point = hit.point, Normal = hit.normal,
+                DistanceMm = Mathf.RoundToInt(hit.distance * 1000f),
+                Group = piece >= 0 ? _session.GroupOfPiece(piece).Id : -1
+            };
+        }
+
+        string Prompt()
+        {
+            bool holding = _session.SelectedSlot >= 0;
+            if (_inspecting)
+                return "Move the mouse to tilt it";
+            switch (_target.Kind)
+            {
+                case TargetKind.Wall:
+                    if (holding)
+                    {
+                        switch (_preview.Kind)
+                        {
+                            case PlacementKind.OutOfReach: return _target.DistanceMm < 3000 ? "Get closer to stick it" : "";
+                            case PlacementKind.Correct: return "Click: it fits here!";
+                            case PlacementKind.Join: return "Click: snap onto the pieces it belongs with";
+                            case PlacementKind.Misplaced: return "Click: stick it here";
+                            case PlacementKind.Blocked: return "This is its spot, but a sticker is in the way";
+                            case PlacementKind.Invalid: return "Doesn't fit here";
+                        }
+                    }
+                    if (_target.Group >= 0)
+                    {
+                        Group group = _session.GetGroup(_target.Group);
+                        if (group.State == GroupState.Correct)
+                            return "";
+                        if (_target.DistanceMm > _config.ReachMm)
+                            return "";
+                        return _session.HandFull ? "Hands full" : "Click: peel it off";
+                    }
+                    return "";
+                case TargetKind.Loose:
+                    if (_target.DistanceMm > _config.PickupReachMm)
+                        return "";
+                    if (!_session.HandFull)
+                        return "Click: pick up";
+                    return holding ? "Hands full. Click: set it down here" : "";
+                case TargetKind.Surface:
+                    return holding && _target.DistanceMm <= _config.PickupReachMm ? "Click: set it down" : "";
+                default:
+                    return "";
+            }
+        }
+
+        void Click()
+        {
+            switch (_target.Kind)
+            {
+                case TargetKind.Wall:
+                    if (_preview.CanPlace)
+                    {
+                        _session.Place(_target.Wall, _target.Cell, _target.DistanceMm);
+                        return;
+                    }
+                    if (_target.Group >= 0 && _target.DistanceMm <= _config.ReachMm &&
+                        _session.GetGroup(_target.Group).State == GroupState.Misplaced && !_session.HandFull)
+                        _session.Peel(_target.Group);
+                    return;
+                case TargetKind.Loose:
+                    if (_target.DistanceMm > _config.PickupReachMm)
+                        return;
+                    if (!_session.HandFull)
+                        _session.PickUp(_target.Group);
+                    else
+                        SetDown(_target.Point, _target.Normal);
+                    return;
+                case TargetKind.Surface:
+                    if (_session.SelectedSlot >= 0 && _target.DistanceMm <= _config.PickupReachMm)
+                        SetDown(_target.Point, _target.Normal);
+                    return;
+            }
+        }
+
+        void SetDown(Vector3 point, Vector3 normal)
+        {
+            int group = _session.Release();
+            if (group >= 0)
+                _views.LayFlat(group, point + normal * 0.004f, _player.Yaw);
+        }
+
+        void Toss()
+        {
+            if (_session.SelectedSlot < 0)
+                return;
+            GroupView view = _views.Get(_session.SelectedGroup);
+            view.Root.SetActive(true);
+            Transform eye = _player.Camera.transform;
+            int group = _session.Release();
+            _views.Toss(group, eye.forward * 2.4f + Vector3.up * 1.2f + _player.Velocity);
+        }
+
+        void ProcessEvents()
+        {
+            foreach (GameEvent e in _session.DrainEvents())
+            {
+                switch (e.Kind)
+                {
+                    case GameEventKind.PickedUp:
+                    case GameEventKind.Peeled:
+                        _views.Hold(e.Group, _player.Hand);
+                        break;
+                    case GameEventKind.PlacedMisplaced:
+                        _views.PoseOnWall(e.Group);
+                        break;
+                    case GameEventKind.Joined:
+                        _views.Merge(e.Group, e.Merged);
+                        foreach (PieceView piece in _views.Get(e.Group).Pieces)
+                            _glow.Add(piece.Material, 0f, 0.4f, 0.35f);
+                        break;
+                    case GameEventKind.PlacedCorrect:
+                        _views.PoseOnWall(e.Group);
+                        foreach (PieceView piece in _views.Get(e.Group).Pieces)
+                            _glow.Add(piece.Material, 0f, 0.6f, 0.9f);
+                        break;
+                    case GameEventKind.SectionCompleted:
+                        CelebrateSection(e.Wall);
+                        Toast($"{_session.Walls[e.Wall].Name} is complete!");
+                        break;
+                    case GameEventKind.AllCompleted:
+                        Toast("The whole room is tidy. Well done!");
+                        break;
+                }
+            }
+        }
+
+        /// <summary>A ripple of light across the finished wall, from its middle outward, twice.</summary>
+        void CelebrateSection(int wall)
+        {
+            WallSpec spec = _session.Walls[wall];
+            var middle = new Vector2(spec.Width / 2f, spec.Height / 2f);
+            foreach (Piece piece in _session.Pieces.Where(p => p.HomeWall == wall))
+            {
+                float distance = Vector2.Distance(new Vector2(piece.Centroid.X, piece.Centroid.Y), middle) * _cell;
+                Material material = _views.Piece(piece.Id).Material;
+                _glow.Add(material, 0.2f + distance * 0.5f, 0.7f, 1.1f);
+                _glow.Add(material, 1.6f + distance * 0.5f, 0.7f, 0.6f);
+            }
+        }
+
+        void Toast(string text) => _toasts.Add((text, Time.time + 5f));
+
+        /// <summary>Shows the selected held item in the hand (or up close while inspecting); hides the others.</summary>
+        void UpdateHand()
+        {
+            int selected = _session.SelectedGroup;
+            bool onWall = _preview.HasPose;
+            foreach (int id in _session.Hand)
+                _views.Get(id).Root.SetActive(id == selected && !onWall);
+            if (selected < 0)
+                return;
+
+            Group group = _session.GetGroup(selected);
+            float radius = Mathf.Sqrt(group.CellCount) * _cell * 0.6f;
+            _inspectBlend = Mathf.MoveTowards(_inspectBlend, _inspecting ? 1f : 0f, Time.deltaTime * 5f);
+            if (!_inspecting)
+            {
+                _inspectYaw = Mathf.MoveTowards(_inspectYaw, 0f, Time.deltaTime * 200f);
+                _inspectPitch = Mathf.MoveTowards(_inspectPitch, 0f, Time.deltaTime * 200f);
+            }
+            Vector3 hand = HandPosition + new Vector3(radius * 0.5f, -radius * 0.4f, radius);
+            Vector3 inspect = new Vector3(0f, 0f, Mathf.Max(0.42f, radius * 1.9f));
+            float t = Mathf.SmoothStep(0f, 1f, _inspectBlend);
+            _player.Hand.localPosition = Vector3.Lerp(hand, inspect, t);
+            _player.Hand.localRotation = Quaternion.Slerp(HandRotation, Quaternion.Euler(_inspectPitch, _inspectYaw, 0f), t);
+
+            Transform root = _views.Get(selected).Transform;
+            float step = Time.deltaTime * 8f;
+            root.localPosition = Vector3.Lerp(root.localPosition, Vector3.zero, step);
+            root.localRotation = Quaternion.Slerp(root.localRotation, Quaternion.Euler(0f, 0f, 90f * group.Rotation), step);
+            root.localScale = Vector3.one;
+        }
+
+        // ------------------------------------------------------------------ HUD
+
+        void OnGUI()
+        {
+            EnsureStyles();
+            if (!_ready)
+            {
+                GUI.Label(new Rect(0, 0, Screen.width, Screen.height), "Cutting stickers...", _big);
+                return;
+            }
+
+            float scale = Mathf.Max(1f, Screen.height / 720f);
+            DrawCrosshair(scale);
+            if (!string.IsNullOrEmpty(_prompt))
+                Shadowed(new Rect(0, Screen.height / 2f + 18 * scale, Screen.width, 30 * scale), _prompt, _centered);
+            DrawHand(scale);
+            DrawProgress(scale);
+
+            float y = 60 * scale;
+            foreach ((string text, float until) in _toasts.Where(t => t.Until > Time.time))
+            {
+                Shadowed(new Rect(0, y, Screen.width, 40 * scale), text, _big);
+                y += 44 * scale;
+            }
+            _toasts.RemoveAll(t => t.Until <= Time.time);
+
+            if (!_scripted && Cursor.lockState != CursorLockMode.Locked)
+            {
+                GUI.color = new Color(0, 0, 0, 0.45f);
+                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                Shadowed(new Rect(0, Screen.height / 2f - 30 * scale, Screen.width, 40 * scale), "Click to play", _big);
+            }
+        }
+
+        void EnsureStyles()
+        {
+            if (_label != null)
+                return;
+            int size = Mathf.Max(13, Screen.height / 48);
+            _label = new GUIStyle(GUI.skin.label) { fontSize = size, wordWrap = false };
+            _small = new GUIStyle(_label) { fontSize = Mathf.Max(11, size * 4 / 5) };
+            _centered = new GUIStyle(_label) { alignment = TextAnchor.UpperCenter };
+            _big = new GUIStyle(_label) { fontSize = size * 3 / 2, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+        }
+
+        static void Shadowed(Rect rect, string text, GUIStyle style)
+        {
+            Color color = GUI.color;
+            GUI.color = new Color(0, 0, 0, 0.7f);
+            GUI.Label(new Rect(rect.x + 1, rect.y + 1, rect.width, rect.height), text, style);
+            GUI.color = color;
+            GUI.Label(rect, text, style);
+        }
+
+        void DrawCrosshair(float scale)
+        {
+            Color color = _preview.Kind == PlacementKind.Correct || _preview.Kind == PlacementKind.Join
+                ? new Color(0.4f, 1f, 0.5f)
+                : _preview.Kind == PlacementKind.Blocked || _preview.Kind == PlacementKind.Invalid
+                    ? new Color(1f, 0.35f, 0.3f)
+                    : Color.white;
+            float s = 4 * scale;
+            GUI.color = new Color(0, 0, 0, 0.6f);
+            GUI.DrawTexture(new Rect(Screen.width / 2f - s / 2 - 1, Screen.height / 2f - s / 2 - 1, s + 2, s + 2), Texture2D.whiteTexture);
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(Screen.width / 2f - s / 2, Screen.height / 2f - s / 2, s, s), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
+
+        void DrawHand(float scale)
+        {
+            int slots = _config.HandCapacity;
+            float size = 64 * scale, gap = 8 * scale;
+            float x0 = (Screen.width - slots * size - (slots - 1) * gap) / 2f;
+            float y = Screen.height - size - 16 * scale;
+            for (int i = 0; i < slots; i++)
+            {
+                var rect = new Rect(x0 + i * (size + gap), y, size, size);
+                bool selected = i == _session.SelectedSlot;
+                GUI.color = selected ? new Color(1f, 0.9f, 0.4f, 0.9f) : new Color(0f, 0f, 0f, 0.35f);
+                GUI.DrawTexture(new Rect(rect.x - 2, rect.y - 2, rect.width + 4, rect.height + 4), Texture2D.whiteTexture);
+                GUI.color = new Color(0.15f, 0.15f, 0.17f, 0.75f);
+                GUI.DrawTexture(rect, Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                if (i < _session.Hand.Count)
+                {
+                    Group group = _session.GetGroup(_session.Hand[i]);
+                    PieceArt art = _views.Piece(group.Pieces[0]).Art;
+                    Matrix4x4 matrix = GUI.matrix;
+                    GUIUtility.RotateAroundPivot(-90f * group.Rotation, rect.center);
+                    float aspect = art.QuadSize.x / art.QuadSize.y;
+                    Rect inner = aspect >= 1
+                        ? new Rect(rect.x + 4, rect.center.y - (size - 8) / aspect / 2, size - 8, (size - 8) / aspect)
+                        : new Rect(rect.center.x - (size - 8) * aspect / 2, rect.y + 4, (size - 8) * aspect, size - 8);
+                    GUI.DrawTexture(inner, art.Texture, ScaleMode.ScaleToFit, true);
+                    GUI.matrix = matrix;
+                    if (group.Pieces.Count > 1)
+                        Shadowed(new Rect(rect.x + 4, rect.y + 2, size, 20 * scale), $"×{group.Pieces.Count}", _small);
+                }
+                Shadowed(new Rect(rect.x + 4, rect.yMax - 18 * scale, size, 18 * scale), (i + 1).ToString(), _small);
+            }
+        }
+
+        void DrawProgress(float scale)
+        {
+            float y = 10 * scale;
+            for (int w = 0; w < _session.Walls.Count; w++)
+            {
+                WallSpec wall = _session.Walls[w];
+                string done = _session.IsSectionComplete(w) ? "  done!" : "";
+                Shadowed(new Rect(12 * scale, y, 520 * scale, 24 * scale),
+                    $"{wall.Name} ({wall.Texture.ToString().ToLowerInvariant()}): {_session.CorrectCount(w)} / {_session.PieceCount(w)}{done}",
+                    _label);
+                y += 24 * scale;
+            }
+            if (_showHelp)
+            {
+                y += 8 * scale;
+                string[] lines =
+                {
+                    "WASD move, mouse look",
+                    "Click: pick up / stick / set down / peel",
+                    "Q / E: rotate the held sticker",
+                    "Z / X, scroll, 1-5: switch held sticker",
+                    "Hold right mouse: inspect (move mouse to tilt)",
+                    "G: toss, H: hide help, Esc: free the mouse"
+                };
+                foreach (string line in lines)
+                {
+                    Shadowed(new Rect(12 * scale, y, 520 * scale, 20 * scale), line, _small);
+                    y += 19 * scale;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ scripted setups (screenshots)
+
+        static string Argument(string name)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, name);
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+
+        /// <summary>Scripted setups for scripts/screenshot.sh (-- -scenario name). They act through the core only.</summary>
+        static class Scenarios
+        {
+            public static void Run(string name, GameController game)
+            {
+                switch (name)
+                {
+                    case "start":
+                        break;
+                    case "hint":
+                        AimHeldAtOwnSpot(game, wall: 0, offset: Vector2.zero);
+                        break;
+                    case "near":
+                        AimHeldAtOwnSpot(game, wall: 1, offset: new Vector2(0.35f, 0.1f));
+                        break;
+                    case "blocked":
+                        Blocked(game);
+                        break;
+                    case "join":
+                        Join(game);
+                        break;
+                    case "inspect":
+                        Inspect(game);
+                        break;
+                    case "hand":
+                        Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.8f)), rotation: 1);
+                        Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
+                        game._player.SetPose(new Vector3(2.2f, 0f, 0.8f), 10f, 25f);
+                        break;
+                    case "progress":
+                        Progress(game);
+                        break;
+                    case "complete":
+                        Complete(game);
+                        break;
+                    default:
+                        throw new ArgumentException($"Unknown scenario {name}.");
+                }
+                game.ProcessEvents();
+                game.Refresh();
+            }
+
+            static Piece LoosePieceNear(GameController game, int wall, Vector2 muralFraction)
+            {
+                WallSpec spec = game._session.Walls[wall];
+                var point = new Int2((int)(spec.Width * muralFraction.x), (int)(spec.Height * muralFraction.y));
+                return game._session.Pieces
+                    .Where(p => p.HomeWall == wall && game._session.GroupOfPiece(p.Id).State == GroupState.Loose)
+                    .OrderBy(p => p.Centroid.DistanceSquared(point)).First();
+            }
+
+            static void Hold(GameController game, Piece piece, int rotation)
+            {
+                Session session = game._session;
+                Group group = session.GroupOfPiece(piece.Id);
+                if (!session.PickUp(group.Id))
+                    throw new InvalidOperationException($"Could not pick up piece {piece.Id}.");
+                session.Rotate(rotation - group.Rotation);
+                game.ProcessEvents();
+            }
+
+            /// <summary>Stands in front of a wall, looking at a point (in cells), about a meter away.</summary>
+            static void Face(GameController game, int wall, Vector2 cell, float distance)
+            {
+                Transform frame = game._room.WallFrames[wall];
+                Vector3 point = frame.TransformPoint(cell.x * game._cell, cell.y * game._cell, 0f);
+                Vector3 stand = point - frame.forward * distance;
+                stand.y = 0f;
+                game._player.SetPose(stand, 0f, 0f);
+                game._player.LookAt(point);
+            }
+
+            static void AimHeldAtOwnSpot(GameController game, int wall, Vector2 offset)
+            {
+                Piece piece = LoosePieceNear(game, wall, new Vector2(0.5f, 0.7f));
+                Hold(game, piece, rotation: 0);
+                Face(game, wall, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f) + offset / game._cell, 1.0f);
+            }
+
+            static void Blocked(GameController game)
+            {
+                Session session = game._session;
+                Piece target = LoosePieceNear(game, 0, new Vector2(0.4f, 0.7f));
+                Piece blocker = LoosePieceNear(game, 2, new Vector2(0.5f, 0.5f));
+                Hold(game, blocker, rotation: 1);
+                var aim = new Int2(target.Centroid.X + 3, target.Centroid.Y - 2);
+                if (!session.Place(0, aim, 1000))
+                    throw new InvalidOperationException("The blocker didn't fit.");
+                game.ProcessEvents();
+                Hold(game, target, rotation: 0);
+                Face(game, 0, new Vector2(target.Centroid.X + 0.5f, target.Centroid.Y + 0.5f), 1.1f);
+            }
+
+            static void Join(GameController game)
+            {
+                Session session = game._session;
+                Piece a = LoosePieceNear(game, 1, new Vector2(0.2f, 0.75f));
+                Piece b = session.Pieces[a.Neighbors.First(n => session.GroupOfPiece(n).State == GroupState.Loose)];
+                WallSpec wall = session.Walls[1];
+                Hold(game, a, rotation: 0);
+                Int2 shift = Spots(wall).Select(spot => spot - a.Centroid).First(s =>
+                    s.DistanceSquared(Int2.Zero) > 400 &&
+                    session.PreviewPlacement(1, a.Centroid + s, 1000).Kind == PlacementKind.Misplaced &&
+                    b.Cells.All(c => wall.IsMural(c + s) && session.PieceAt(1, c + s) < 0));
+                session.Place(1, a.Centroid + shift, 1000);
+                game.ProcessEvents();
+                Hold(game, b, rotation: 0);
+                Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 2);
+                Hold(game, LoosePieceNear(game, 2, new Vector2(0.5f, 0.5f)), rotation: 1);
+                session.SelectSlot(0);
+                Int2 aim = b.Centroid + shift;
+                Face(game, 1, new Vector2(aim.X + 0.5f, aim.Y + 0.5f), 0.9f);
+            }
+
+            static void Inspect(GameController game)
+            {
+                Hold(game, LoosePieceNear(game, 2, new Vector2(0.3f, 0.6f)), rotation: 0);
+                game._player.SetPose(new Vector3(1.4f, 0f, 1.8f), -90f, 10f);
+                game._scriptedInspect = true;
+                game._inspectYaw = 28f;
+                game._inspectPitch = -18f;
+            }
+
+            /// <summary>Most of the room done: shows correct pieces, a misplaced group and loose leftovers.</summary>
+            static void Progress(GameController game)
+            {
+                Session session = game._session;
+                var rng = new System.Random(5);
+                foreach (Piece piece in session.Pieces.ToList())
+                {
+                    if (session.GroupOfPiece(piece.Id).State != GroupState.Loose || rng.NextDouble() > 0.65)
+                        continue;
+                    Hold(game, piece, rotation: 0);
+                    session.Place(piece.HomeWall, piece.Centroid, 1000);
+                    game.ProcessEvents();
+                }
+                // A misplaced pair on the north wall.
+                Piece a = session.Pieces.First(p => p.HomeWall == 1 && session.GroupOfPiece(p.Id).State == GroupState.Loose &&
+                                                    p.Neighbors.Any(n => session.GroupOfPiece(n).State == GroupState.Loose));
+                Piece b = session.Pieces[a.Neighbors.First(n => session.GroupOfPiece(n).State == GroupState.Loose)];
+                foreach (Int2 aim in Spots(session.Walls[0]))
+                {
+                    Hold(game, a, rotation: 1);
+                    if (session.Place(0, aim, 1000))
+                    {
+                        game.ProcessEvents();
+                        Group placed = session.GroupOfPiece(a.Id);
+                        Hold(game, b, rotation: 1);
+                        Int2 offset = placed.Offset;
+                        session.Place(0, Int2.Rotate(b.Centroid, 1) + offset, 1000);
+                        game.ProcessEvents();
+                        break;
+                    }
+                    session.Release();
+                    game.ProcessEvents();
+                    game._views.LayFlat(a.Id, new Vector3(2f, 0.01f, 1.5f), 0f);
+                }
+                game._player.SetPose(new Vector3(3.3f, 0f, 0.5f), -40f, 0f);
+                game._player.LookAt(new Vector3(1.2f, 1.2f, 3.0f));
+            }
+
+            static IEnumerable<Int2> Spots(WallSpec wall)
+            {
+                for (int y = wall.Height - 25; y > 25; y -= 6)
+                for (int x = 30; x < wall.Width - 30; x += 6)
+                    yield return new Int2(x, y);
+            }
+
+            static void Complete(GameController game)
+            {
+                Session session = game._session;
+                foreach (Piece piece in session.Pieces.Where(p => p.HomeWall == 1).ToList())
+                {
+                    if (session.GroupOfPiece(piece.Id).State != GroupState.Loose)
+                        continue;
+                    Hold(game, piece, rotation: 0);
+                    session.Place(1, piece.Centroid, 1000);
+                    game.ProcessEvents();
+                }
+                game._player.SetPose(new Vector3(1.0f, 0f, 1.8f), 90f, -5f);
+            }
+        }
+
+        bool _scriptedInspect;
+    }
+}

@@ -42,6 +42,16 @@ names here):
   Change them only for tooling reasons; game code goes elsewhere.
 - **Input** goes through the Input System package. Define input actions in code, not in an `.inputactions` asset.
 
+Names in use:
+
+- Core assembly `StickerGame.Core` (namespace `StickerGame.Core`): `Session` (state and rules), `MuralCutter` (power-diagram
+  cutting), `GameConfig`, `Levels` (wall specs), `Pcg32`. Tests: `StickerGame.Tests.EditMode`.
+- Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
+  everything at runtime), `Room` (room geometry from the wall specs), `PieceArt`, `StickerViews`, `Ghost`, `PlayerRig`.
+- Editor assembly `StickerGame.GameEditor`: `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**).
+- Mural images are JPEGs saved as `Assets/_Project/Resources/Murals/*.bytes` (read at runtime with `LoadImage`).
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|join|inspect|hand|progress|complete> -seed N`.
+
 ## How this project is synced
 
 The project lives in `~/game-dev/<project>` on a headless Linux server and is synced two-way with a MacBook by

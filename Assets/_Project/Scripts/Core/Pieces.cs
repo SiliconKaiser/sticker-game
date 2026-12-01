@@ -1,0 +1,96 @@
+using System.Collections.Generic;
+
+namespace StickerGame.Core
+{
+    /// <summary>One sticker piece: its cells in its home wall's mural coordinates.</summary>
+    public sealed class Piece
+    {
+        public readonly int Id;
+        public readonly int HomeWall;
+        public readonly Int2 Seed;
+        public readonly Int2[] Cells;
+        public readonly Int2 Centroid;
+        public readonly Int2 Min;
+        public readonly Int2 Max;
+        /// <summary>True when the piece touches the mural's border or an obstacle.</summary>
+        public readonly bool IsEdge;
+        /// <summary>Ids of the pieces that share a cell edge with this one in the finished mural.</summary>
+        public readonly int[] Neighbors;
+
+        public Piece(int id, int homeWall, Int2 seed, Int2[] cells, bool isEdge, int[] neighbors)
+        {
+            Id = id;
+            HomeWall = homeWall;
+            Seed = seed;
+            Cells = cells;
+            IsEdge = isEdge;
+            Neighbors = neighbors;
+            Centroid = MuralCutter.Centroid(cells);
+            int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+            foreach (Int2 c in cells)
+            {
+                if (c.X < minX) minX = c.X;
+                if (c.Y < minY) minY = c.Y;
+                if (c.X > maxX) maxX = c.X;
+                if (c.Y > maxY) maxY = c.Y;
+            }
+            Min = new Int2(minX, minY);
+            Max = new Int2(maxX, maxY);
+        }
+    }
+
+    public enum GroupState
+    {
+        /// <summary>Lying on the floor or a surface.</summary>
+        Loose,
+        Held,
+        /// <summary>On a wall in the wrong place: curled edges, can be peeled off.</summary>
+        Misplaced,
+        /// <summary>On its own spot: flush and permanent.</summary>
+        Correct
+    }
+
+    /// <summary>
+    /// One or more pieces that move as one. A single loose piece is a group of one; groups only grow on a wall and
+    /// never split. All pieces of a group share one pose: wall point = Rotate(mural cell, Rotation) + Offset.
+    /// </summary>
+    public sealed class Group
+    {
+        public readonly int Id;
+        public readonly int HomeWall;
+        readonly List<int> _pieces = new List<int>();
+        long _sumX, _sumY;
+
+        public GroupState State;
+        /// <summary>Quarter turns counter-clockwise; kept while loose and held, so a peeled group keeps its turn.</summary>
+        public int Rotation;
+        /// <summary>The wall it's on (Misplaced or Correct); -1 otherwise.</summary>
+        public int Wall = -1;
+        public Int2 Offset;
+
+        public Group(int id, int homeWall)
+        {
+            Id = id;
+            HomeWall = homeWall;
+        }
+
+        public IReadOnlyList<int> Pieces => _pieces;
+        public int CellCount { get; private set; }
+        /// <summary>Mean of all cells in mural coordinates, rounded to a cell.</summary>
+        public Int2 Centroid => new Int2(MuralCutter.RoundedDivide(_sumX, CellCount),
+            MuralCutter.RoundedDivide(_sumY, CellCount));
+
+        public void Add(Piece piece)
+        {
+            _pieces.Add(piece.Id);
+            foreach (Int2 c in piece.Cells)
+            {
+                _sumX += c.X;
+                _sumY += c.Y;
+            }
+            CellCount += piece.Cells.Length;
+        }
+
+        public bool IsOnWall => State == GroupState.Misplaced || State == GroupState.Correct;
+    }
+}

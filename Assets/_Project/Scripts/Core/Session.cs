@@ -1,0 +1,595 @@
+using System;
+using System.Collections.Generic;
+
+namespace StickerGame.Core
+{
+    public enum PlacementKind
+    {
+        /// <summary>Nothing held.</summary>
+        None,
+        /// <summary>The wall is farther than arm's reach.</summary>
+        OutOfReach,
+        /// <summary>Sticks where aimed, not in its own spot.</summary>
+        Misplaced,
+        /// <summary>Snaps onto misplaced groups it belongs next to.</summary>
+        Join,
+        /// <summary>Snaps into its own spot.</summary>
+        Correct,
+        /// <summary>The aim found its own spot, but a misplaced sticker is in the way.</summary>
+        Blocked,
+        /// <summary>Overlaps stickers or leaves the mural.</summary>
+        Invalid
+    }
+
+    public readonly struct PlacementPreview
+    {
+        public readonly PlacementKind Kind;
+        public readonly int Wall;
+        public readonly int Rotation;
+        public readonly Int2 Offset;
+        /// <summary>For Join: the groups it merges with; the first one survives.</summary>
+        public readonly int[] JoinGroups;
+
+        public PlacementPreview(PlacementKind kind, int wall = -1, int rotation = 0, Int2 offset = default,
+            int[] joinGroups = null)
+        {
+            Kind = kind;
+            Wall = wall;
+            Rotation = rotation;
+            Offset = offset;
+            JoinGroups = joinGroups ?? Array.Empty<int>();
+        }
+
+        public bool CanPlace => Kind == PlacementKind.Misplaced || Kind == PlacementKind.Join ||
+                                Kind == PlacementKind.Correct;
+
+        /// <summary>True when there is a pose to show a ghost at (valid or not).</summary>
+        public bool HasPose => CanPlace || Kind == PlacementKind.Blocked || Kind == PlacementKind.Invalid;
+    }
+
+    /// <summary>
+    /// The whole game state and its rules: walls, pieces, groups and the player's hand. The Unity layer calls the
+    /// actions below and renders the state and the events they queue.
+    /// </summary>
+    public sealed class Session
+    {
+        readonly GameConfig _config;
+        readonly WallSpec[] _walls;
+        readonly CutResult[] _cuts;
+        readonly int[][] _occupancy; // per wall cell: the piece id stuck there, or -1
+        readonly int[] _correctCount;
+        readonly Piece[] _pieces;
+        readonly Group[] _groups; // by id; null once merged away
+        readonly int[] _groupOfPiece;
+        readonly List<int> _hand = new List<int>();
+        readonly List<GameEvent> _events = new List<GameEvent>();
+        readonly ScatterSpot[] _scatter;
+
+        public GameConfig Config => _config;
+        public IReadOnlyList<WallSpec> Walls => _walls;
+        public IReadOnlyList<CutResult> Cuts => _cuts;
+        public IReadOnlyList<Piece> Pieces => _pieces;
+        public IReadOnlyList<int> Hand => _hand;
+        public int SelectedSlot { get; private set; } = -1;
+        public IReadOnlyList<ScatterSpot> Scatter => _scatter;
+        public bool IsComplete { get; private set; }
+
+        Session(GameConfig config, WallSpec[] walls, CutResult[] cuts, Pcg32 levelRng, Pcg32 scatterRng,
+            int[] surfaceWeights)
+        {
+            _config = config;
+            _walls = walls;
+            _cuts = cuts;
+            _occupancy = new int[walls.Length][];
+            _correctCount = new int[walls.Length];
+
+            var pieces = new List<Piece>();
+            for (int w = 0; w < walls.Length; w++)
+            {
+                _occupancy[w] = new int[walls[w].CellCount];
+                for (int i = 0; i < _occupancy[w].Length; i++)
+                    _occupancy[w][i] = -1;
+                pieces.AddRange(BuildPieces(w, walls[w], cuts[w], pieces.Count));
+            }
+            _pieces = pieces.ToArray();
+            _groups = new Group[_pieces.Length];
+            _groupOfPiece = new int[_pieces.Length];
+            foreach (Piece piece in _pieces)
+            {
+                var group = new Group(piece.Id, piece.HomeWall);
+                group.Add(piece);
+                _groups[piece.Id] = group;
+                _groupOfPiece[piece.Id] = piece.Id;
+            }
+
+            for (int w = 0; w < walls.Length; w++)
+                foreach (int anchor in ChooseAnchors(w, levelRng))
+                    StickCorrect(_groups[anchor]);
+
+            _scatter = ScatterLoose(scatterRng, surfaceWeights);
+        }
+
+        /// <param name="cellColors">Per wall, 0xRRGGBB per cell (the image the wall shows).</param>
+        /// <param name="levelSeed">Seeds the cut and the anchors.</param>
+        /// <param name="scatterSeed">Seeds where the loose pieces start and their rotations.</param>
+        /// <param name="surfaceWeights">Relative size of each surface the pieces are scattered over.</param>
+        public static Session Create(GameConfig config, WallSpec[] walls, int[][] cellColors, ulong levelSeed,
+            ulong scatterSeed, int[] surfaceWeights)
+        {
+            if (cellColors.Length != walls.Length)
+                throw new ArgumentException("One color array per wall is required.");
+            if (surfaceWeights.Length == 0)
+                throw new ArgumentException("At least one scatter surface is required.");
+            var levelRng = new Pcg32(levelSeed, 1);
+            var cuts = new CutResult[walls.Length];
+            for (int w = 0; w < walls.Length; w++)
+                cuts[w] = MuralCutter.Cut(walls[w], cellColors[w], config, levelRng);
+            return new Session(config, walls, cuts, levelRng, new Pcg32(scatterSeed, 2), surfaceWeights);
+        }
+
+        static IEnumerable<Piece> BuildPieces(int wallIndex, WallSpec wall, CutResult cut, int firstId)
+        {
+            var cells = new List<Int2>[cut.PieceCount];
+            var neighbors = new SortedSet<int>[cut.PieceCount];
+            var edge = new bool[cut.PieceCount];
+            for (int p = 0; p < cut.PieceCount; p++)
+            {
+                cells[p] = new List<Int2>();
+                neighbors[p] = new SortedSet<int>();
+            }
+            for (int y = 0; y < wall.Height; y++)
+            for (int x = 0; x < wall.Width; x++)
+            {
+                int owner = cut.OwnerAt(x, y);
+                if (owner < 0)
+                    continue;
+                var cell = new Int2(x, y);
+                cells[owner].Add(cell);
+                foreach (Int2 n in MuralCutter.Neighbors4(cell))
+                {
+                    int other = cut.OwnerAt(n.X, n.Y);
+                    if (other < 0)
+                        edge[owner] = true;
+                    else if (other != owner)
+                        neighbors[owner].Add(firstId + other);
+                }
+            }
+            for (int p = 0; p < cut.PieceCount; p++)
+            {
+                var ids = new int[neighbors[p].Count];
+                neighbors[p].CopyTo(ids);
+                yield return new Piece(firstId + p, wallIndex, cut.Seeds[p], cells[p].ToArray(), edge[p], ids);
+            }
+        }
+
+        /// <summary>About AnchorPermille of the wall's pieces, never on an edge, spread by farthest-point sampling.</summary>
+        List<int> ChooseAnchors(int wall, Pcg32 rng)
+        {
+            var candidates = new List<Piece>();
+            int total = 0;
+            foreach (Piece piece in _pieces)
+            {
+                if (piece.HomeWall != wall)
+                    continue;
+                total++;
+                if (!piece.IsEdge)
+                    candidates.Add(piece);
+            }
+            int count = Math.Max(1, (total * _config.AnchorPermille + 500) / 1000);
+            if (candidates.Count < count)
+                throw new InvalidOperationException(
+                    $"{_walls[wall].Name}: only {candidates.Count} inner pieces for {count} anchors.");
+
+            var chosen = new List<int> { candidates[rng.Range(0, candidates.Count)].Id };
+            while (chosen.Count < count)
+            {
+                Piece best = null;
+                long bestDistance = -1;
+                foreach (Piece candidate in candidates)
+                {
+                    long nearest = long.MaxValue;
+                    foreach (int id in chosen)
+                        nearest = Math.Min(nearest, candidate.Centroid.DistanceSquared(_pieces[id].Centroid));
+                    if (nearest > bestDistance)
+                    {
+                        bestDistance = nearest;
+                        best = candidate;
+                    }
+                }
+                chosen.Add(best.Id);
+            }
+            return chosen;
+        }
+
+        ScatterSpot[] ScatterLoose(Pcg32 rng, int[] surfaceWeights)
+        {
+            long totalWeight = 0;
+            foreach (int weight in surfaceWeights)
+            {
+                if (weight <= 0)
+                    throw new ArgumentException("Surface weights must be positive.");
+                totalWeight += weight;
+            }
+            var spots = new List<ScatterSpot>();
+            foreach (Group group in _groups)
+            {
+                if (group.State != GroupState.Loose)
+                    continue;
+                group.Rotation = rng.Range(0, 4);
+                int pick = rng.Range(0, (int)totalWeight);
+                int surface = 0;
+                while (pick >= surfaceWeights[surface])
+                {
+                    pick -= surfaceWeights[surface];
+                    surface++;
+                }
+                spots.Add(new ScatterSpot(group.Id, surface, rng.Range(0, 1001), rng.Range(0, 1001),
+                    rng.Range(0, 360)));
+            }
+            return spots.ToArray();
+        }
+
+        // ------------------------------------------------------------------ queries
+
+        public Group GetGroup(int id) => _groups[id] ?? throw new InvalidOperationException($"Group {id} was merged.");
+        public bool GroupExists(int id) => id >= 0 && id < _groups.Length && _groups[id] != null;
+        public Group GroupOfPiece(int pieceId) => _groups[_groupOfPiece[pieceId]];
+
+        public IEnumerable<Group> Groups
+        {
+            get
+            {
+                foreach (Group group in _groups)
+                    if (group != null)
+                        yield return group;
+            }
+        }
+
+        /// <summary>The piece stuck on this wall cell, or -1.</summary>
+        public int PieceAt(int wall, Int2 cell) =>
+            _walls[wall].InBounds(cell.X, cell.Y) ? _occupancy[wall][_walls[wall].Index(cell.X, cell.Y)] : -1;
+
+        public int CorrectCount(int wall) => _correctCount[wall];
+        public int PieceCount(int wall) => _cuts[wall].PieceCount;
+        public bool IsSectionComplete(int wall) => _correctCount[wall] == _cuts[wall].PieceCount;
+        public bool HandFull => _hand.Count >= _config.HandCapacity;
+        public int SelectedGroup => SelectedSlot >= 0 ? _hand[SelectedSlot] : -1;
+
+        /// <summary>Half the held item's mean piece width, in cells.</summary>
+        public int SnapToleranceCells(Group group)
+        {
+            int meanArea = group.CellCount / group.Pieces.Count;
+            return Math.Max(1, ISqrt(meanArea) * _config.SnapTolerancePercentOfWidth / 100);
+        }
+
+        public List<GameEvent> DrainEvents()
+        {
+            var drained = new List<GameEvent>(_events);
+            _events.Clear();
+            return drained;
+        }
+
+        // ------------------------------------------------------------------ hand actions
+
+        public bool PickUp(int groupId)
+        {
+            Group group = GetGroup(groupId);
+            if (group.State != GroupState.Loose || HandFull)
+                return false;
+            TakeIntoHand(group);
+            _events.Add(new GameEvent(GameEventKind.PickedUp, group.Id));
+            return true;
+        }
+
+        /// <summary>Peels a misplaced group off its wall into the hand.</summary>
+        public bool Peel(int groupId)
+        {
+            Group group = GetGroup(groupId);
+            if (group.State != GroupState.Misplaced || HandFull)
+                return false;
+            int wall = group.Wall;
+            SetOccupancy(group, wall, group.Rotation, group.Offset, set: false);
+            group.Wall = -1;
+            TakeIntoHand(group);
+            _events.Add(new GameEvent(GameEventKind.Peeled, group.Id, wall));
+            return true;
+        }
+
+        /// <summary>Lets go of the selected item (dropped, tossed or set down); returns its group id or -1.</summary>
+        public int Release()
+        {
+            if (SelectedSlot < 0)
+                return -1;
+            Group group = GetGroup(_hand[SelectedSlot]);
+            RemoveFromHand(group);
+            group.State = GroupState.Loose;
+            _events.Add(new GameEvent(GameEventKind.Released, group.Id));
+            return group.Id;
+        }
+
+        public void Cycle(int delta)
+        {
+            if (_hand.Count == 0)
+                return;
+            SelectedSlot = ((SelectedSlot + delta) % _hand.Count + _hand.Count) % _hand.Count;
+            _events.Add(new GameEvent(GameEventKind.HandChanged, _hand[SelectedSlot]));
+        }
+
+        public void SelectSlot(int slot)
+        {
+            if (slot < 0 || slot >= _hand.Count)
+                return;
+            SelectedSlot = slot;
+            _events.Add(new GameEvent(GameEventKind.HandChanged, _hand[SelectedSlot]));
+        }
+
+        /// <summary>Turns the selected item by quarter turns (positive = counter-clockwise).</summary>
+        public void Rotate(int quarterTurns)
+        {
+            if (SelectedSlot < 0)
+                return;
+            Group group = GetGroup(_hand[SelectedSlot]);
+            group.Rotation = ((group.Rotation + quarterTurns) % 4 + 4) % 4;
+            _events.Add(new GameEvent(GameEventKind.HandChanged, group.Id));
+        }
+
+        void TakeIntoHand(Group group)
+        {
+            group.State = GroupState.Held;
+            _hand.Add(group.Id);
+            SelectedSlot = _hand.Count - 1;
+        }
+
+        void RemoveFromHand(Group group)
+        {
+            int slot = _hand.IndexOf(group.Id);
+            if (slot < 0)
+                throw new InvalidOperationException($"Group {group.Id} is not in the hand.");
+            _hand.RemoveAt(slot);
+            if (_hand.Count == 0)
+                SelectedSlot = -1;
+            else if (SelectedSlot >= _hand.Count || SelectedSlot > slot)
+                SelectedSlot = Math.Max(0, SelectedSlot - 1);
+        }
+
+        // ------------------------------------------------------------------ placing
+
+        /// <summary>
+        /// What sticking the selected item at <paramref name="aim"/> (the wall cell under the crosshair, where the item's
+        /// centroid goes) would do. Snaps to the item's own spot or to misplaced groups it belongs next to when the aim
+        /// is within half a piece width and the rotation matches; otherwise it sticks exactly where aimed.
+        /// </summary>
+        public PlacementPreview PreviewPlacement(int wall, Int2 aim, int distanceMm)
+        {
+            if (SelectedSlot < 0)
+                return new PlacementPreview(PlacementKind.None);
+            if (distanceMm > _config.ReachMm)
+                return new PlacementPreview(PlacementKind.OutOfReach);
+
+            Group held = GetGroup(_hand[SelectedSlot]);
+            int rotation = held.Rotation;
+            long tolerance = SnapToleranceCells(held);
+            long toleranceSquared = tolerance * tolerance;
+            Int2 centroid = held.Centroid;
+
+            // Its own spot.
+            if (wall == held.HomeWall && rotation == 0 && aim.DistanceSquared(centroid) <= toleranceSquared)
+            {
+                return Fits(held, wall, 0, Int2.Zero) == Fit.Ok
+                    ? new PlacementPreview(PlacementKind.Correct, wall, 0, Int2.Zero)
+                    : new PlacementPreview(PlacementKind.Blocked, wall, 0, Int2.Zero);
+            }
+
+            // Next to a misplaced group it belongs with.
+            Group nearest = null;
+            long nearestDistance = long.MaxValue;
+            foreach (Group other in _groups)
+            {
+                if (other == null || other.State != GroupState.Misplaced || other.Wall != wall ||
+                    other.Rotation != rotation || other.HomeWall != held.HomeWall)
+                    continue;
+                long d = aim.DistanceSquared(Int2.Rotate(centroid, rotation) + other.Offset);
+                if (d <= toleranceSquared && d < nearestDistance && AreAdjacent(held, other))
+                {
+                    nearest = other;
+                    nearestDistance = d;
+                }
+            }
+            if (nearest != null && Fits(held, wall, rotation, nearest.Offset) == Fit.Ok)
+            {
+                var joins = new List<int> { nearest.Id };
+                foreach (Group other in _groups)
+                    if (other != null && other != nearest && other.State == GroupState.Misplaced &&
+                        other.Wall == wall && other.Rotation == rotation && other.Offset == nearest.Offset &&
+                        AreAdjacent(held, other))
+                        joins.Add(other.Id);
+                if (FitsSizeLimit(held, joins))
+                    return new PlacementPreview(PlacementKind.Join, wall, rotation, nearest.Offset, joins.ToArray());
+            }
+
+            // Exactly where aimed.
+            Int2 offset = aim - Int2.Rotate(centroid, rotation);
+            return Fits(held, wall, rotation, offset) == Fit.Ok
+                ? new PlacementPreview(PlacementKind.Misplaced, wall, rotation, offset)
+                : new PlacementPreview(PlacementKind.Invalid, wall, rotation, offset);
+        }
+
+        /// <summary>Sticks the selected item as PreviewPlacement describes; false when it can't go there.</summary>
+        public bool Place(int wall, Int2 aim, int distanceMm)
+        {
+            PlacementPreview preview = PreviewPlacement(wall, aim, distanceMm);
+            if (!preview.CanPlace)
+                return false;
+
+            Group held = GetGroup(_hand[SelectedSlot]);
+            RemoveFromHand(held);
+            switch (preview.Kind)
+            {
+                case PlacementKind.Correct:
+                    held.Rotation = 0;
+                    StickCorrect(held);
+                    _events.Add(new GameEvent(GameEventKind.PlacedCorrect, held.Id, wall));
+                    if (IsSectionComplete(wall))
+                    {
+                        _events.Add(new GameEvent(GameEventKind.SectionCompleted, -1, wall));
+                        if (AllSectionsComplete())
+                        {
+                            IsComplete = true;
+                            _events.Add(new GameEvent(GameEventKind.AllCompleted));
+                        }
+                    }
+                    break;
+
+                case PlacementKind.Join:
+                    StickMisplaced(held, wall, preview.Rotation, preview.Offset);
+                    Group survivor = GetGroup(preview.JoinGroups[0]);
+                    var merged = new List<int> { held.Id };
+                    for (int i = 1; i < preview.JoinGroups.Length; i++)
+                        merged.Add(preview.JoinGroups[i]);
+                    foreach (int id in merged)
+                        MergeInto(survivor, GetGroup(id));
+                    _events.Add(new GameEvent(GameEventKind.Joined, survivor.Id, wall, merged.ToArray()));
+                    break;
+
+                case PlacementKind.Misplaced:
+                    StickMisplaced(held, wall, preview.Rotation, preview.Offset);
+                    _events.Add(new GameEvent(GameEventKind.PlacedMisplaced, held.Id, wall));
+                    break;
+
+                default:
+                    throw new InvalidOperationException($"Unexpected placement {preview.Kind}.");
+            }
+            return true;
+        }
+
+        bool AllSectionsComplete()
+        {
+            for (int w = 0; w < _walls.Length; w++)
+                if (!IsSectionComplete(w))
+                    return false;
+            return true;
+        }
+
+        void StickCorrect(Group group)
+        {
+            group.State = GroupState.Correct;
+            group.Wall = group.HomeWall;
+            group.Rotation = 0;
+            group.Offset = Int2.Zero;
+            SetOccupancy(group, group.Wall, 0, Int2.Zero, set: true);
+            _correctCount[group.Wall] += group.Pieces.Count;
+        }
+
+        void StickMisplaced(Group group, int wall, int rotation, Int2 offset)
+        {
+            group.State = GroupState.Misplaced;
+            group.Wall = wall;
+            group.Rotation = rotation;
+            group.Offset = offset;
+            SetOccupancy(group, wall, rotation, offset, set: true);
+        }
+
+        void MergeInto(Group survivor, Group merged)
+        {
+            foreach (int pieceId in merged.Pieces)
+            {
+                survivor.Add(_pieces[pieceId]);
+                _groupOfPiece[pieceId] = survivor.Id;
+            }
+            _groups[merged.Id] = null;
+        }
+
+        void SetOccupancy(Group group, int wall, int rotation, Int2 offset, bool set)
+        {
+            WallSpec spec = _walls[wall];
+            foreach (int pieceId in group.Pieces)
+            foreach (Int2 cell in _pieces[pieceId].Cells)
+            {
+                Int2 at = Int2.Rotate(cell, rotation) + offset;
+                _occupancy[wall][spec.Index(at.X, at.Y)] = set ? pieceId : -1;
+            }
+        }
+
+        enum Fit
+        {
+            Ok,
+            OffMural,
+            Overlaps
+        }
+
+        Fit Fits(Group group, int wall, int rotation, Int2 offset)
+        {
+            WallSpec spec = _walls[wall];
+            int[] occupancy = _occupancy[wall];
+            foreach (int pieceId in group.Pieces)
+            foreach (Int2 cell in _pieces[pieceId].Cells)
+            {
+                Int2 at = Int2.Rotate(cell, rotation) + offset;
+                if (!spec.IsMural(at))
+                    return Fit.OffMural;
+                if (occupancy[spec.Index(at.X, at.Y)] >= 0)
+                    return Fit.Overlaps;
+            }
+            return Fit.Ok;
+        }
+
+        bool AreAdjacent(Group a, Group b)
+        {
+            foreach (int pieceId in a.Pieces)
+            foreach (int neighbor in _pieces[pieceId].Neighbors)
+                if (_groupOfPiece[neighbor] == b.Id)
+                    return true;
+            return false;
+        }
+
+        /// <summary>The merged group's diameter (its two farthest cells) must stay within MaxGroupDiameterMm.</summary>
+        bool FitsSizeLimit(Group held, List<int> joins)
+        {
+            // Per mural row, only the leftmost and rightmost cells can be on the convex hull.
+            var rowMin = new Dictionary<int, int>();
+            var rowMax = new Dictionary<int, int>();
+            void AddGroup(Group g)
+            {
+                foreach (int pieceId in g.Pieces)
+                foreach (Int2 c in _pieces[pieceId].Cells)
+                {
+                    rowMin[c.Y] = rowMin.TryGetValue(c.Y, out int lo) ? Math.Min(lo, c.X) : c.X;
+                    rowMax[c.Y] = rowMax.TryGetValue(c.Y, out int hi) ? Math.Max(hi, c.X) : c.X;
+                }
+            }
+            AddGroup(held);
+            foreach (int id in joins)
+                AddGroup(GetGroup(id));
+
+            var points = new List<Int2>();
+            foreach (KeyValuePair<int, int> row in rowMin)
+            {
+                points.Add(new Int2(row.Value, row.Key));
+                points.Add(new Int2(rowMax[row.Key], row.Key));
+            }
+            long maxCells = _config.CellsFromMm(_config.MaxGroupDiameterMm);
+            return Diameter2(points) <= maxCells * maxCells;
+        }
+
+        static long Diameter2(List<Int2> points)
+        {
+            long best = 0;
+            for (int i = 0; i < points.Count; i++)
+            for (int j = i + 1; j < points.Count; j++)
+                best = Math.Max(best, points[i].DistanceSquared(points[j]));
+            return best;
+        }
+
+        static int ISqrt(int n)
+        {
+            int lo = 0, hi = Math.Min(n, 46340);
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                if (mid * mid <= n) lo = mid;
+                else hi = mid - 1;
+            }
+            return lo;
+        }
+    }
+}

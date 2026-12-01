@@ -1,0 +1,252 @@
+using System;
+using System.Collections.Generic;
+using StickerGame.Core;
+using UnityEngine;
+
+namespace StickerGame.Game
+{
+    /// <summary>One piece's GameObject. Its mesh is in mural space, so its local transform is always identity.</summary>
+    public sealed class PieceView : MonoBehaviour
+    {
+        public int PieceId;
+        public PieceArt Art;
+        public MeshFilter Filter;
+        public MeshRenderer Renderer;
+        public BoxCollider Collider;
+        public Material Material;
+        public GroupView Group;
+    }
+
+    /// <summary>
+    /// A group's GameObjects: Root (posed in the world, on a wall or in the hand) → Content (shifts mural space so the
+    /// group's centroid sits at Root) → pieces.
+    /// </summary>
+    public sealed class GroupView
+    {
+        public int GroupId;
+        public readonly GameObject Root;
+        public readonly Transform Content;
+        public readonly Rigidbody Body;
+        public readonly List<PieceView> Pieces = new List<PieceView>();
+
+        public GroupView(int groupId)
+        {
+            GroupId = groupId;
+            Root = new GameObject($"Group {groupId}");
+            Content = new GameObject("Content").transform;
+            Content.SetParent(Root.transform, false);
+            Body = Root.AddComponent<Rigidbody>();
+            Body.isKinematic = true;
+            Body.mass = 0.05f;
+            Body.linearDamping = 1.2f;
+            Body.angularDamping = 1.5f;
+            Body.interpolation = RigidbodyInterpolation.Interpolate;
+            Body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        }
+
+        public Transform Transform => Root.transform;
+    }
+
+    /// <summary>Creates and poses the sticker GameObjects to match the core's groups.</summary>
+    public sealed class StickerViews
+    {
+        /// <summary>How far stickers sit off the wall, so they don't z-fight with it.</summary>
+        const float CorrectLift = 0.0008f;
+        const float MisplacedLift = 0.0015f;
+
+        readonly Session _session;
+        readonly Room _room;
+        readonly float _cell;
+        readonly Dictionary<int, GroupView> _groups = new Dictionary<int, GroupView>();
+        readonly PieceView[] _pieces;
+        readonly Collider _player;
+        readonly Transform _parent;
+
+        public StickerViews(Session session, Room room, PieceArt[] art, float cellMeters, Collider player)
+        {
+            _session = session;
+            _room = room;
+            _cell = cellMeters;
+            _player = player;
+            _parent = new GameObject("Stickers").transform;
+            _pieces = new PieceView[session.Pieces.Count];
+            foreach (Group group in session.Groups)
+            {
+                var view = new GroupView(group.Id);
+                view.Transform.SetParent(_parent, false);
+                _groups[group.Id] = view;
+                foreach (int pieceId in group.Pieces)
+                    AddPiece(view, CreatePiece(session.Pieces[pieceId], art[pieceId]));
+                UpdateContentOffset(view);
+            }
+        }
+
+        public GroupView Get(int groupId) =>
+            _groups.TryGetValue(groupId, out GroupView view) ? view : throw new InvalidOperationException($"No view for group {groupId}.");
+
+        public PieceView Piece(int pieceId) => _pieces[pieceId];
+
+        PieceView CreatePiece(Piece piece, PieceArt art)
+        {
+            var go = new GameObject($"Piece {piece.Id}");
+            var view = go.AddComponent<PieceView>();
+            view.PieceId = piece.Id;
+            view.Art = art;
+            view.Filter = go.AddComponent<MeshFilter>();
+            view.Filter.sharedMesh = art.Curled;
+            view.Renderer = go.AddComponent<MeshRenderer>();
+            view.Material = Materials.Sticker(art.Texture, _session.Walls[piece.HomeWall].Texture);
+            view.Renderer.sharedMaterial = view.Material;
+            view.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            view.Collider = go.AddComponent<BoxCollider>();
+            Vector2 center = (art.BoundsMin + art.BoundsMax) / 2f, size = art.BoundsMax - art.BoundsMin;
+            view.Collider.center = new Vector3(center.x, center.y, -0.002f);
+            view.Collider.size = new Vector3(size.x, size.y, 0.004f);
+            Physics.IgnoreCollision(view.Collider, _player);
+            _pieces[piece.Id] = view;
+            return view;
+        }
+
+        static void AddPiece(GroupView group, PieceView piece)
+        {
+            piece.transform.SetParent(group.Content, false);
+            piece.transform.localPosition = Vector3.zero;
+            piece.transform.localRotation = Quaternion.identity;
+            piece.Group = group;
+            group.Pieces.Add(piece);
+        }
+
+        void UpdateContentOffset(GroupView view)
+        {
+            Int2 c = _session.GetGroup(view.GroupId).Centroid;
+            view.Content.localPosition = new Vector3(-(c.X + 0.5f) * _cell, -(c.Y + 0.5f) * _cell, 0f);
+        }
+
+        /// <summary>Poses a group that is on a wall (misplaced or correct) as the core says.</summary>
+        public void PoseOnWall(int groupId)
+        {
+            Group group = _session.GetGroup(groupId);
+            if (!group.IsOnWall)
+                throw new InvalidOperationException($"Group {groupId} is {group.State}, not on a wall.");
+            GroupView view = Get(groupId);
+            bool correct = group.State == GroupState.Correct;
+            view.Body.isKinematic = true;
+            view.Root.SetActive(true);
+            view.Transform.SetParent(_room.WallFrames[group.Wall], false);
+            view.Transform.localPosition = WallLocal(group.Centroid, group.Rotation, group.Offset,
+                correct ? CorrectLift : MisplacedLift);
+            view.Transform.localRotation = Quaternion.Euler(0f, 0f, 90f * group.Rotation);
+            foreach (PieceView piece in view.Pieces)
+            {
+                piece.Filter.sharedMesh = correct ? piece.Art.Flat : piece.Art.Curled;
+                piece.Collider.enabled = true;
+                piece.Collider.isTrigger = true;
+            }
+        }
+
+        /// <summary>Where a group's centroid sits in its wall frame for a pose.</summary>
+        public Vector3 WallLocal(Int2 centroid, int rotation, Int2 offset, float lift)
+        {
+            Int2 at = Int2.Rotate(centroid, rotation) + offset;
+            return new Vector3((at.X + 0.5f) * _cell, (at.Y + 0.5f) * _cell, -lift);
+        }
+
+        public void Hold(int groupId, Transform hand)
+        {
+            GroupView view = Get(groupId);
+            view.Body.isKinematic = true;
+            view.Transform.SetParent(hand, true);
+            foreach (PieceView piece in view.Pieces)
+            {
+                piece.Filter.sharedMesh = piece.Art.Curled;
+                piece.Collider.enabled = false;
+            }
+        }
+
+        /// <summary>Lays a loose group flat, face up, at a point.</summary>
+        public void LayFlat(int groupId, Vector3 position, float yaw)
+        {
+            GroupView view = Get(groupId);
+            view.Root.SetActive(true);
+            view.Body.isKinematic = true;
+            view.Transform.SetParent(_parent, true);
+            view.Transform.SetPositionAndRotation(position, FlatRotation(yaw, _session.GetGroup(groupId).Rotation));
+            SetLoosePhysics(view);
+        }
+
+        public static Quaternion FlatRotation(float yaw, int rotation) =>
+            Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(90f, 0f, 0f) * Quaternion.Euler(0f, 0f, 90f * rotation);
+
+        /// <summary>Throws a group from where it is (in the hand) with a velocity.</summary>
+        public void Toss(int groupId, Vector3 velocity)
+        {
+            GroupView view = Get(groupId);
+            view.Root.SetActive(true);
+            view.Transform.SetParent(_parent, true);
+            SetLoosePhysics(view);
+            view.Body.isKinematic = false;
+            view.Body.linearVelocity = velocity;
+            view.Body.angularVelocity = new Vector3(UnityEngine.Random.Range(-3f, 3f), UnityEngine.Random.Range(-1f, 1f),
+                UnityEngine.Random.Range(-3f, 3f));
+            if (!view.Root.TryGetComponent(out SettleWatcher _))
+                view.Root.AddComponent<SettleWatcher>();
+            view.Root.GetComponent<SettleWatcher>().Restart();
+        }
+
+        static void SetLoosePhysics(GroupView view)
+        {
+            foreach (PieceView piece in view.Pieces)
+            {
+                piece.Filter.sharedMesh = piece.Art.Loose;
+                piece.Collider.enabled = true;
+                piece.Collider.isTrigger = false;
+            }
+        }
+
+        /// <summary>Moves the merged groups' pieces into the survivor and poses it.</summary>
+        public void Merge(int survivorId, int[] mergedIds)
+        {
+            GroupView survivor = Get(survivorId);
+            foreach (int id in mergedIds)
+            {
+                GroupView merged = Get(id);
+                foreach (PieceView piece in merged.Pieces)
+                    AddPiece(survivor, piece);
+                merged.Pieces.Clear();
+                UnityEngine.Object.Destroy(merged.Root);
+                _groups.Remove(id);
+            }
+            UpdateContentOffset(survivor);
+            PoseOnWall(survivorId);
+        }
+    }
+
+    /// <summary>Makes a tossed group kinematic again once it has come to rest.</summary>
+    public sealed class SettleWatcher : MonoBehaviour
+    {
+        float _started;
+        Rigidbody _body;
+
+        public void Restart()
+        {
+            _started = Time.time;
+            _body = GetComponent<Rigidbody>();
+            enabled = true;
+        }
+
+        void FixedUpdate()
+        {
+            if (_body.isKinematic)
+            {
+                enabled = false;
+                return;
+            }
+            if ((Time.time - _started > 0.5f && _body.IsSleeping()) || Time.time - _started > 6f ||
+                (Time.time - _started > 1f && _body.linearVelocity.sqrMagnitude < 0.0004f))
+            {
+                _body.isKinematic = true;
+                enabled = false;
+            }
+        }
+    }
+}

@@ -1,0 +1,68 @@
+using System;
+using StickerGame.Core;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace StickerGame.Game
+{
+    /// <summary>Creates materials from the project's two shaders (kept in Resources so builds include them).</summary>
+    public static class Materials
+    {
+        static Shader _sticker;
+        static Shader _ghost;
+
+        static Shader StickerShader => _sticker ??= Load("Shaders/Sticker");
+        static Shader GhostShader => _ghost ??= Load("Shaders/Ghost");
+
+        static Shader Load(string path)
+        {
+            var shader = Resources.Load<Shader>(path);
+            if (shader == null)
+                throw new InvalidOperationException($"Missing shader Resources/{path}.");
+            return shader;
+        }
+
+        /// <summary>An opaque surface for the room and furniture.</summary>
+        public static Material Solid(Color color, float smoothness = 0.15f, float glow = 0f)
+        {
+            var material = new Material(StickerShader);
+            material.SetColor("_BaseColor", color);
+            material.SetFloat("_Smoothness", smoothness);
+            material.SetFloat("_Glow", glow);
+            material.SetFloat("_Cull", (float)CullMode.Back);
+            return material;
+        }
+
+        public static Material Sticker(Texture2D texture, StickerTexture finish)
+        {
+            var material = new Material(StickerShader) { mainTexture = texture };
+            material.SetTexture("_BaseMap", texture);
+            switch (finish)
+            {
+                case StickerTexture.Matte:
+                    material.SetFloat("_Smoothness", 0.1f);
+                    break;
+                case StickerTexture.Glossy:
+                    material.SetFloat("_Smoothness", 0.88f);
+                    material.SetFloat("_Gloss", 1f);
+                    break;
+                case StickerTexture.Holographic:
+                    material.SetFloat("_Smoothness", 0.75f);
+                    material.SetFloat("_Metallic", 0.25f);
+                    material.SetFloat("_Gloss", 0.6f);
+                    material.SetFloat("_Holo", 1f);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(finish), finish, null);
+            }
+            return material;
+        }
+
+        public static Material Ghost(Texture2D texture)
+        {
+            var material = new Material(GhostShader);
+            material.SetTexture("_BaseMap", texture);
+            return material;
+        }
+    }
+}
