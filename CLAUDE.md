@@ -1,0 +1,112 @@
+# Agent instructions
+
+"Sticker Game" is the product name.
+
+## Project stage: greenfield, early development
+
+This project is unreleased and has no users to protect. Treat it as greenfield:
+
+- **No legacy support.** When something is replaced, delete the old path — don't keep it behind a
+  flag, a fallback branch, or a `// kept for compatibility` comment. No deprecation shims, no
+  migration code for old save files or old asset formats, no back-compat overloads. If a rename or
+  restructure touches many call sites, change them all rather than aliasing the old name.
+- **Fail loudly.** Prefer a thrown exception or an assert over a silently swallowed error, a
+  `catch` that logs at info level, or a default value that papers over missing data. Null/missing
+  references, unexpected states and failed lookups should be noisy — a loud crash in the Editor is
+  cheaper right now than a subtle wrong behaviour that hides for weeks. Don't add defensive
+  `if (x == null) return;` guards unless null is a genuinely valid state.
+
+## Design docs
+
+Design docs live in `notes/` (see `notes/README.md`). When a design doc is the source of truth for rules and numbers,
+follow it; add rule questions it doesn't answer to its "Decisions to confirm" list instead of guessing silently.
+`notes/scrap/` is personal scratch space and is not tracked by git.
+
+## Architecture rules
+
+The project starts with no game code. When the first gameplay code is written, set it up this way (and record the
+names here):
+
+- **Simulation core** (`Assets/_Project/Scripts/Core`, its own assembly definition with `noEngineReferences`) is plain
+  C#. All game rules live here. Never add `UnityEngine` usage to it.
+- **Unity layer** (`Assets/_Project/Scripts/Game`, an assembly that references the core) only reads input, turns it
+  into core actions and renders state and events. It must never change game state directly or decide rules.
+- **Determinism:** the core gets randomness only from its own seeded generator (e.g. a PCG32 implementation in the
+  core) — no `System.Random`, `UnityEngine.Random`, wall-clock time or floats in rule logic. Same seed + input log
+  must replay to the same state.
+- **Tunable numbers** go in a config type in the core (defaults = the design doc's values). No magic numbers in rule
+  code.
+- **Every rule change gets EditMode tests** in `Assets/_Project/Tests/EditMode` (its own test assembly).
+- **Project tooling** (`Assets/_Project/Scripts/Runtime` and `Scripts/Editor`, namespace `ProjectTools`) is what the
+  scripts rely on: `BuildCommands` (builds, **Tools → Build**), `ScreenshotRunner`, `BuildInfo` and `BuildLabel`.
+  Change them only for tooling reasons; game code goes elsewhere.
+- **Input** goes through the Input System package. Define input actions in code, not in an `.inputactions` asset.
+
+## How this project is synced
+
+The project lives in `~/game-dev/<project>` on a headless Linux server and is synced two-way with a MacBook by
+Syncthing. The server is where agents edit code and run Unity jobs. The Mac runs the Unity Editor to play and to edit
+scenes and prefabs. Git lives on the server only (`.git` is not synced). See `~/game-dev/README.md`.
+
+- **Never write or edit `.meta` files by hand.** Unity creates them: after adding or moving assets, run
+  `scripts/editor.sh compile`, which imports them and writes their `.meta` files.
+- **Scenes, prefabs, materials and other editor-authored assets are the user's.** They edit them in the Editor on the
+  Mac. Before changing one, say so in your reply; read the file first, and keep the edit targeted.
+- **Sync conflicts:** Syncthing keeps both versions of a file edited on both machines at once, as
+  `<name>.sync-conflict-<date>-<device>.<ext>`. `scripts/editor.sh compile` lists them and exits 3 when there are any
+  (`scripts/check-sync-conflicts.sh` lists them alone). Never delete one silently: show the user the difference
+  and ask which to keep, unless the right choice is obvious (e.g. two `.meta` files for a brand-new asset nothing
+  references yet: keep one, delete the other, and say so).
+- **`local/`** is git-ignored scratch space. Synced with the Mac: `local/inbox` (files the user drops in from the
+  Mac), `local/screenshots`, `local/logs`. Server only: `local/build` (player builds), `local/web` (hosted releases).
+- **`local/inbox/`**: when asked to import something from it, move it (don't copy) to the right place under
+  `Assets/`, then run `scripts/editor.sh compile` so Unity imports it and writes its `.meta`. For a `.unitypackage`
+  or archive, list its contents first and say what it holds. Anything else in `local/` is throwaway too.
+
+## Commits
+
+- **At the start of a task**, if `git status` shows changes you didn't make (usually editor work synced from the Mac),
+  commit them first as their own checkpoint (`Checkpoint: changes synced from the Mac`), so your work and theirs stay
+  separate and either can be undone.
+- **At the end of a task**, when it compiles and its tests pass, commit your work with a message that says what
+  changed and why.
+- A git pre-commit hook bumps `Assets/_Project/Resources/BuildNumber.txt` on every commit; the game shows it as
+  `Build N` in the top-right corner. **Never edit `BuildNumber.txt` by hand** (the hook rejects it; restore with
+  `git checkout -- Assets/_Project/Resources/BuildNumber.txt`). Merges and rebases don't bump it.
+
+## Running Unity
+
+Machine-specific rules are in `CLAUDE.local.md` (not tracked, not synced). On the Linux server, every Unity job is a
+one-shot batch run through these scripts, one job at a time (Unity locks the project):
+
+```bash
+scripts/editor.sh compile         # after every code change; prints error CS lines; lists sync conflicts
+scripts/editor.sh test            # EditMode tests: summary + failed test names; local/logs/test-results.xml
+scripts/setup.sh                  # one-time setup on a server (git, first import, web hosting); safe to re-run
+scripts/editor.sh log 100         # tail of the last compile/test log
+scripts/screenshot.sh             # Linux build on a virtual display → local/screenshots/<time>/frame-*.png
+scripts/screenshot.sh --frames 30,300 --scene Assets/Scenes/Other.unity
+scripts/build-webgl.sh            # WebGL build → local/build/webgl (several minutes)
+scripts/web.sh publish            # serve it at http://<server>:<port>/ (the project's own port)
+scripts/web.sh list | rollback | status
+```
+
+Other projects on the server are worked on in parallel, each by its own session. Their jobs, builds and web servers
+are independent of this one: never touch another project's files or services.
+
+**Screenshots** come from a real player (`ScreenshotRunner`), so they show the composited frame, UI included. Rendering
+is in software, so they are for checking layout and visuals, not performance. Read the PNGs to check a visual change
+before saying it works; if you couldn't check something visually, say so.
+
+## After making changes: tell the user what to try
+
+Whenever you implement a feature, change gameplay/behavior, or fix something the player can notice in-game, end your
+response with a short **Try it** section:
+
+1. **How to run**: e.g. "on the Mac, click into Unity, wait for the recompile, open `<scene>` and press Play", or the
+   phone URL after a WebGL publish.
+2. **What to do**: concrete in-game steps using the real controls.
+3. **What to expect**: the observable result if the change works.
+4. **Edge cases** (only when useful): one or two quick checks that would catch an obvious regression.
+
+Keep it brief. Skip it for pure refactors, docs-only edits, or changes with no player-facing effect.

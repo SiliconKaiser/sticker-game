@@ -1,0 +1,29 @@
+# This project's web server (scripts/web.sh). Serves local/web/current on every interface at WEB_PORT (plain HTTP,
+# any host name). The systemd unit sets WEB_ROOT and WEB_PORT.
+{
+	admin off
+	auto_https off
+}
+
+http://:{$WEB_PORT} {
+	root * {$WEB_ROOT}/current
+
+	# Unity's .unityweb files are gzip (BuildCommands.BuildWebGL forces it). Sending the encoding lets the browser
+	# decompress them natively instead of through the loader's JavaScript fallback.
+	@gz path *.unityweb
+	header @gz Content-Encoding gzip
+	@wasm path *.wasm.unityweb
+	header @wasm Content-Type application/wasm
+	@js path *.js.unityweb
+	header @js Content-Type application/javascript
+	@data path *.data.unityweb
+	header @data Content-Type application/octet-stream
+
+	# Build/ file names are content hashes, so they can be cached for good; everything else is re-checked.
+	@hashed path /Build/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@other not path /Build/*
+	header @other Cache-Control no-cache
+
+	file_server
+}

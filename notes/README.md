@@ -1,0 +1,9 @@
+# Notes
+
+Design docs for Sticker Game. Suggested files, created when the project needs them:
+
+- `gdd.md`: the game design document, the source of truth for rules and numbers.
+- `implementation-plan.md`: the phased build order. Each phase ends playable and has a status checklist and a
+  "Decisions to confirm" list for rule questions the GDD doesn't answer.
+
+`notes/scrap/` is personal scratch space and is not tracked by git.

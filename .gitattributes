@@ -1,0 +1,13 @@
+# Normalize text files to LF; git detects binary files itself. Unity YAML (.unity, .prefab, .asset, .meta) is text
+# with Force Text serialization, but some .asset files (lighting, terrain) are binary, so don't force a type on them.
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.psd  binary
+*.fbx  binary
+*.wav  binary
+*.mp3  binary
+*.ogg  binary
+*.ttf  binary
+*.otf  binary

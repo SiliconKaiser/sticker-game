@@ -1,0 +1,34 @@
+# Machine-specific agent instructions: headless Linux server
+
+`new-project.sh` copies this file to `CLAUDE.local.md` on the server. It is not tracked by git and not synced by
+Syncthing, so the Mac has its own (or none). It adds to `CLAUDE.md` and wins where they differ. Add anything specific
+to this machine below.
+
+## This machine
+
+- Linux, used over SSH, **no display**. Unity runs only as one-shot batch jobs; no Editor stays open.
+- The project's WebGL build is served at `http://<this machine>:<port>/` (`scripts/web.sh status` shows it).
+
+## Rules
+
+- **Run Unity only through the `scripts/` commands** (`editor.sh`, `screenshot.sh`, `build-webgl.sh`), one at a
+  time. Never start a long-running Editor (`unity open`, `run_in_background`, `nohup`, a service): an idle headless
+  Editor burns a CPU core. The Pipeline CLI (`unity command ...`) doesn't work here, since no Editor is open.
+- **After code changes, compile:** `scripts/editor.sh compile`. A job takes about 10–30 s; the first import of a new
+  or freshly cloned project takes several minutes.
+- **Never stop a process another session started.** Other sessions (other projects, or other agents on this one) run
+  Unity jobs at the same time. Before stopping any process, check that it's yours: the `CLAUDE_PID` or
+  `CLAUDE_CODE_SESSION_ID` in its environment (`tr '\0' '\n' < /proc/<pid>/environ | grep '^CLAUDE_'`) must match your
+  own `$CLAUDE_PID` or `$CLAUDE_CODE_SESSION_ID`. Your subagents share yours, so their jobs count as yours. If it doesn't
+  match, or you can't read it, leave it alone and report it with `scripts/editor.sh log 100`.
+- **Your own hung Unity job** (its log unchanged for 10+ minutes and almost no CPU): stop it with a plain
+  `kill <pid>`, never `kill -9`, `pkill` or `killall`; wait for it to exit, then say what you stopped and why.
+- **Never delete `Library/` or `Temp/UnityLockfile`.** If a job says the project is locked, find the process holding it
+  and apply the two rules above.
+- **Visual checks:** use `scripts/screenshot.sh` and look at the PNGs. It needs a scene in the build profile.
+- **Publishing to the phone URL** (`scripts/web.sh publish`) needs no confirmation; put the `Play:`
+  URL it prints in the **Try it** section. Never edit `local/web` by hand; roll back with `scripts/web.sh rollback`.
+  This project's web server is the systemd user service `game-<project>-web`; leave other projects' services alone.
+- **Builds are heavy** (a WebGL build uses every core for several minutes) and other projects may be building at the
+  same time. Build WebGL when the user wants to play on the phone, not after every change.
+- **No macOS builds from here.**
