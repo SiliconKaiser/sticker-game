@@ -248,6 +248,14 @@ namespace StickerGame.Tests
             Assert.AreEqual(aim, session.PosedCenter(piece.Centroid, 1, group.Offset), "its centroid is at the aim");
             foreach (Int2 cell in piece.Cells)
                 Assert.AreEqual(piece.Id, session.PieceAt(0, session.PosedCenter(cell, 1, group.Offset)));
+
+            // Peeling it off frees the spot again.
+            Int2 offset = group.Offset;
+            Assert.IsTrue(session.Peel(group.Id));
+            foreach (Int2 cell in piece.Cells)
+                Assert.AreEqual(-1, session.PieceAt(0, session.PosedCenter(cell, 1, offset)));
+            Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, aim, 1000).Kind);
+            Assert.IsTrue(session.Place(0, aim, 1000));
         }
 
         [Test]

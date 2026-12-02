@@ -552,9 +552,16 @@ namespace StickerGame.Core
                 {
                     int i = spec.Index(x, y);
                     if (stuck)
+                    {
                         (_cover[wall][i] ??= new List<StuckCell>()).Add(new StuckCell(pieceId, center));
-                    else if (_cover[wall][i].RemoveAll(c => c.PieceId == pieceId) == 0)
-                        throw new InvalidOperationException($"Piece {pieceId} wasn't stuck on cell ({x}, {y}).");
+                        continue;
+                    }
+                    // Remove just this square: other squares of the same piece can cover the same wall cell.
+                    List<StuckCell> cover = _cover[wall][i];
+                    int index = cover.FindIndex(c => c.PieceId == pieceId && c.Center == center);
+                    if (index < 0)
+                        throw new InvalidOperationException($"Piece {pieceId} wasn't stuck at {center} over cell ({x}, {y}).");
+                    cover.RemoveAt(index);
                 }
             }
         }
