@@ -1,10 +1,37 @@
 # Sticker cutter
 
+Two cutters, both without AI. **`tools/cutter/regions.py` (contour-first) is the preferred one**; `cut.py`
+(edge-aware Voronoi) is the first version, kept as the baseline and as a library for `regions.py`.
+
+## Contour-first (`regions.py`)
+
+Pieces are shapes enclosed by the image's strongest edges, often whole objects (an elephant, a camel, a person, the
+ice-cream van), of varied size.
+
+1. **Contour map** as below, plus dark ink lines counted as contours themselves (so an outline is one ridge).
+2. **Over-segment:** a watershed cuts the image into ~30,000 tiny regions whose borders lie on contour ridges; faint
+   wavy lines underneath guide the borders through flat areas.
+3. **Merge weakest borders first:** the two touching regions whose shared border has the lowest mean contour strength
+   join, over and over. Strong outlines survive longest, so what's left is enclosed by strong edges; gaps in an
+   outline are closed by the tiny regions' own borders. Rules: tiny regions merge first, nothing grows past 3× the
+   average, very elongated and barely-touching merges are discouraged, bigger pieces resist growing a little. Stops at
+   `--pieces` (400).
+4. **Relax the cuts:** every piece shrinks to its core (3 cm in from its edge) and all cores regrow at once by
+   cheapest path (crossing a contour is expensive). Cuts on contours snap back; cuts through flat areas become smooth
+   curves halfway between pieces instead of staircases.
+5. **Light cleanup:** smoothing, detached bits go to a neighbour, parts narrower than 1.5 cm (relaxed) are removed.
+
+On mural v1 (about 25 s): 400 pieces, mean 637 cm² (~25 cm square), from 79 to 1,950 cm² (65% variation), 72% of the
+cut length on contours, aspect ratio mean 1.78 (124 pieces over 2:1, many of them long objects like the train).
+Weakest where the art has no clear objects (the coral reef): pieces there are arbitrary blobs.
+
+## Edge-aware Voronoi (`cut.py`)
+
 `tools/cutter/cut.py` partitions a mural strip into sticker pieces without AI: an **edge-aware Voronoi** partition.
 Pieces are of fairly even size, their cuts follow the image's contours where one is near, and otherwise cut through
 objects along a wavy line, which gives shape and colour hints for matching neighbours.
 
-## How it works
+### How it works
 
 1. **Contour strength** (0..1): colour change in Lab per pixel after a light blur, so ink outlines and borders
    between colour areas score high and fine texture and flat areas low. Added to it: a faint, seeded field of
@@ -22,12 +49,14 @@ objects along a wavy line, which gives shape and colour hints for matching neigh
 The assignment is one Dijkstra over the pixel grid (scipy) from a virtual source linked to every seed, so a run on
 the 21 m strip takes about a minute. `--walls` takes x positions (wall corners) no piece may cross.
 
-## Defaults and results on mural v1
+### Defaults and results on mural v1
 
 35 cm pieces (area = 35²), `snap` 8, waves 0.6, minimum width 6 cm, at half resolution then cleaned at full:
 226 pieces, mean 1,128 cm², size variation 7.6%, aspect ratio mean 1.35 (6 pieces over 2), 43% of the cut length
 on contours. `snap` 6 cuts through more and gives more even, compact pieces; `snap` 10 traces more outlines but
 gives more uneven and elongated pieces.
+
+Too convex and too even in size; superseded by `regions.py`.
 
 ## Not done yet
 
