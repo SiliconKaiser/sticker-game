@@ -20,8 +20,8 @@ namespace StickerGame.Game
         const float LookDegreesPerPixel = 0.09f;
         /// <summary>Turn rate at full right-stick deflection. The stick is curved (StickCurve), so most of its travel aims finely.</summary>
         const float StickDegreesPerSecond = 150f;
-        /// <summary>The share of the turn rate that grows linearly with the stick; the rest grows with its cube.</summary>
-        const float StickLinearShare = 0.1f;
+        /// <summary>The share of the turn rate that grows linearly with the stick; the rest grows with its fourth power.</summary>
+        const float StickLinearShare = 0.08f;
         const float InspectStickDegreesPerSecond = 180f;
         static readonly Vector3 HandPosition = new Vector3(0.3f, -0.3f, 0.72f);
         static readonly Quaternion HandRotation = Quaternion.Euler(12f, -14f, 0f);
@@ -668,12 +668,12 @@ namespace StickerGame.Game
 
         /// <summary>
         /// Shapes the stick (already past the Input System's dead zone, 0..1) into a share of the full turn rate:
-        /// a·r + (1 − a)·r³ along the stick's direction. Half tilt turns at 14% of full speed, three quarters at 45%.
+        /// a·r + (1 − a)·r⁴ along the stick's direction. Half tilt turns at 10% of full speed, three quarters at 35%.
         /// </summary>
         static Vector2 StickCurve(Vector2 stick)
         {
             float r = Mathf.Min(1f, stick.magnitude);
-            return stick * (StickLinearShare + (1f - StickLinearShare) * r * r);
+            return stick * (StickLinearShare + (1f - StickLinearShare) * r * r * r);
         }
 
         static string Argument(string name)
