@@ -1,0 +1,20 @@
+# To do and ideas
+
+Ideas and later work that aren't in the GDD yet. Move an item into `gdd.md` once it's decided.
+
+## Ideas
+
+- **Finished sections grant abilities.** A section's picture shows the thing it grants, and finishing the section
+  makes it real, as if it steps out of the mural. Examples: a section showing a box gives a real box you can push
+  around and climb on to reach high stickers; a section showing someone drinking a potion gives a flask you can pick
+  up and drink for a temporary boon. Fits with the idea of one extra-tall section that needs a powerup (stilts, or a
+  box you move around), kept to one section so few pieces are unusable early. Keep the pieces of a gated section out
+  of the main area until it's unlocked, so they don't clutter the room early.
+
+## Later
+
+- **Holes in the mural when making art.** Export a template of the room's walls (unrolled, to scale) with windows,
+  doors, furniture zones and corners marked, to paint or generate the mural on.
+- **Steady aim at steep angles** while holding a sticker near a wall (slow the look so the aim point moves at a steady
+  speed on the wall).
+- **Pre-stuck top and bottom rows** as anchors and a sense of scale, with a shorter mural band.

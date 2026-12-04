@@ -6,4 +6,6 @@ Design docs for Sticker Game. Suggested files, created when the project needs th
 - `implementation-plan.md`: the phased build order. Each phase ends playable and has a status checklist and a
   "Decisions to confirm" list for rule questions the GDD doesn't answer.
 
+- `todo.md`: ideas and later work not yet in the GDD.
+
 `notes/scrap/` is personal scratch space and is not tracked by git.

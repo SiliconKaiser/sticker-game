@@ -30,7 +30,10 @@ namespace StickerGame.Core
         // --- Placing ---
         /// <summary>The snap hint needs the aim within this percentage of the held item's piece width.</summary>
         public int SnapTolerancePercentOfWidth = 50;
-        /// <summary>Arm's reach: the farthest the player can be from the wall to stick anything.</summary>
+        /// <summary>
+        /// Arm's reach: the farthest the aimed wall point can be from the player's body, measured across the floor
+        /// (so the top and bottom of the mural are as reachable as eye level).
+        /// </summary>
         public int ReachMm = 1500;
         /// <summary>The farthest the player can pick up or set down a loose piece.</summary>
         public int PickupReachMm = 2200;

@@ -397,7 +397,7 @@ namespace StickerGame.Core
         /// What sticking the selected item at <paramref name="aim"/> (the wall point under the crosshair, in wall mm,
         /// where the item's centroid goes) would do. Snaps to the item's own spot or to misplaced groups it belongs
         /// next to when the aim is within half a piece width and the rotation matches; otherwise it sticks exactly
-        /// where aimed.
+        /// where aimed. <paramref name="distanceMm"/> is how far the aimed point is from the player (see ReachMm).
         /// </summary>
         public PlacementPreview PreviewPlacement(int wall, Int2 aim, int distanceMm)
         {

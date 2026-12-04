@@ -34,6 +34,7 @@ namespace StickerGame.Game
             public int Wall;
             /// <summary>For a wall: the point under the crosshair, in wall mm.</summary>
             public Int2 AimMm;
+            /// <summary>For a wall: from the player's body to the aimed point, across the floor. Otherwise along the aim.</summary>
             public int DistanceMm;
             /// <summary>The loose group, or the group stuck on the aimed wall cell; -1 if none.</summary>
             public int Group;
@@ -186,6 +187,8 @@ namespace StickerGame.Game
             else if (!_scripted)
             {
                 _player.Look(look);
+                if (_controls.Crouch.WasPressedThisFrame())
+                    _player.ToggleCrouch();
                 _player.Move(_controls.Move.ReadValue<Vector2>(), Time.deltaTime);
             }
 
@@ -296,10 +299,13 @@ namespace StickerGame.Game
             Vector3 local = _room.WallFrames[wall].InverseTransformPoint(hit.point);
             var aim = new Int2(Mathf.RoundToInt(local.x * 1000f), Mathf.RoundToInt(local.y * 1000f));
             int piece = _session.PieceAt(wall, aim);
+            // Reach is measured across the floor, so the top and bottom of the wall count as close as eye level.
+            Vector3 across = hit.point - _player.transform.position;
+            across.y = 0f;
             return new Target
             {
                 Kind = TargetKind.Wall, Wall = wall, AimMm = aim, Point = hit.point, Normal = hit.normal,
-                DistanceMm = Mathf.RoundToInt(hit.distance * 1000f),
+                DistanceMm = Mathf.RoundToInt(across.magnitude * 1000f),
                 Group = piece >= 0 ? _session.GroupOfPiece(piece).Id : -1
             };
         }
@@ -601,6 +607,7 @@ namespace StickerGame.Game
                     "Q / E: rotate the held sticker",
                     "Z / X, scroll, 1-5: switch held sticker",
                     "Hold right mouse: inspect (move mouse to tilt)",
+                    "C: crouch / stand up",
                     "G: toss, H: hide help, Esc: free the mouse"
                 };
                 foreach (string line in lines)
@@ -657,6 +664,12 @@ namespace StickerGame.Game
                         break;
                     case "stick":
                         game.StartCoroutine(StickAfterCarrying(game));
+                        break;
+                    case "bed":
+                        OverTheBed(game);
+                        break;
+                    case "low":
+                        CrouchedAtTheBottom(game);
                         break;
                     default:
                         throw new ArgumentException($"Unknown scenario {name}.");
@@ -719,6 +732,31 @@ namespace StickerGame.Game
                     throw new InvalidOperationException($"Can't stick it there: {game._preview.Kind}.");
                 game.Click();
             }
+
+            /// <summary>Standing at the bed's edge, holding a piece whose spot is just above the bed.</summary>
+            static void OverTheBed(GameController game)
+            {
+                Session session = game._session;
+                Piece piece = TestablePieces(game, 0)
+                    .Where(p => p.Centroid.X > 30 && p.Centroid.X < 90 && p.Centroid.Y > 25)
+                    .OrderBy(p => p.Centroid.Y).First();
+                Hold(game, piece, rotation: 0);
+                Face(game, 0, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.3f);
+            }
+
+            /// <summary>Crouched in front of a wall, holding a piece from its bottom row.</summary>
+            static void CrouchedAtTheBottom(GameController game)
+            {
+                Piece piece = TestablePieces(game, 1).OrderBy(p => p.Centroid.Y).First();
+                Hold(game, piece, rotation: 0);
+                game._player.ToggleCrouch();
+                game._player.Move(Vector2.zero, 1f); // finishes lowering the eyes
+                Face(game, 1, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.0f);
+            }
+
+            static IEnumerable<Piece> TestablePieces(GameController game, int wall) =>
+                game._session.Pieces.Where(p => p.HomeWall == wall &&
+                                                game._session.GroupOfPiece(p.Id).State == GroupState.Loose);
 
             static void Blocked(GameController game)
             {

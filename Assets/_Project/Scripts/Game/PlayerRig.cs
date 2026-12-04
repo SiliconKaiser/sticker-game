@@ -16,6 +16,8 @@ namespace StickerGame.Game
         public readonly InputAction CycleNext = new InputAction("Next", InputActionType.Button, "<Keyboard>/x");
         public readonly InputAction Scroll = new InputAction("Scroll", InputActionType.Value, "<Mouse>/scroll/y");
         public readonly InputAction Toss = new InputAction("Toss", InputActionType.Button, "<Keyboard>/g");
+        /// <summary>Toggles crouching. Not Ctrl: Ctrl+W closes the browser tab in the web build.</summary>
+        public readonly InputAction Crouch = new InputAction("Crouch", InputActionType.Button, "<Keyboard>/c");
         public readonly InputAction Help = new InputAction("Help", InputActionType.Button, "<Keyboard>/h");
         public readonly InputAction Release = new InputAction("Release cursor", InputActionType.Button, "<Keyboard>/escape");
         public readonly InputAction[] Slots = new InputAction[5];
@@ -52,6 +54,7 @@ namespace StickerGame.Game
             yield return CycleNext;
             yield return Scroll;
             yield return Toss;
+            yield return Crouch;
             yield return Help;
             yield return Release;
             foreach (InputAction slot in Slots)
@@ -63,7 +66,13 @@ namespace StickerGame.Game
     public sealed class PlayerRig : MonoBehaviour
     {
         const float EyeHeight = 1.55f;
+        const float BodyHeight = 1.6f;
+        const float CrouchEyeHeight = 0.85f;
+        const float CrouchBodyHeight = 0.95f;
+        /// <summary>How fast the eyes move between standing and crouching, in m/s.</summary>
+        const float CrouchSpeed = 3.5f;
         const float Speed = 2.2f;
+        const float CrouchMoveSpeed = 1.1f;
         const float LookDegreesPerPixel = 0.09f;
 
         public Camera Camera { get; private set; }
@@ -73,17 +82,19 @@ namespace StickerGame.Game
         public float Yaw { get; private set; }
         public float Pitch { get; private set; }
         public Vector3 Velocity { get; private set; }
+        public bool Crouching { get; private set; }
 
         float _fallSpeed;
+        float _eyeHeight = EyeHeight;
 
         public static PlayerRig Create(Vector3 position, float yaw)
         {
             var go = new GameObject("Player");
             var rig = go.AddComponent<PlayerRig>();
             rig.Controller = go.AddComponent<CharacterController>();
-            rig.Controller.height = 1.6f;
+            rig.Controller.height = BodyHeight;
             rig.Controller.radius = 0.22f;
-            rig.Controller.center = new Vector3(0f, 0.8f, 0f);
+            rig.Controller.center = new Vector3(0f, BodyHeight / 2f, 0f);
             rig.Controller.stepOffset = 0.2f;
             rig.Controller.skinWidth = 0.02f;
 
@@ -142,13 +153,43 @@ namespace StickerGame.Game
             ApplyLook();
         }
 
+        /// <summary>Crouches, or stands up again when there's room above.</summary>
+        public void ToggleCrouch()
+        {
+            if (!Crouching)
+            {
+                Crouching = true;
+                SetBodyHeight(CrouchBodyHeight);
+                return;
+            }
+            float radius = Controller.radius;
+            Vector3 bottom = transform.position + Vector3.up * (radius + 0.05f);
+            Vector3 top = transform.position + Vector3.up * (BodyHeight - radius);
+            foreach (Collider other in Physics.OverlapCapsule(bottom, top, radius * 0.95f, ~0, QueryTriggerInteraction.Ignore))
+                if (other != Controller && !other.TryGetComponent(out PieceView _))
+                    return;
+            Crouching = false;
+            SetBodyHeight(BodyHeight);
+        }
+
+        void SetBodyHeight(float height)
+        {
+            Controller.height = height;
+            Controller.center = new Vector3(0f, height / 2f, 0f);
+        }
+
         public void Move(Vector2 input, float deltaTime)
         {
+            float targetEye = Crouching ? CrouchEyeHeight : EyeHeight;
+            _eyeHeight = Mathf.MoveTowards(_eyeHeight, targetEye, CrouchSpeed * deltaTime);
+            Camera.transform.localPosition = new Vector3(0f, _eyeHeight, 0f);
+
+            float speed = Crouching ? CrouchMoveSpeed : Speed;
             Vector3 forward = Quaternion.Euler(0f, Yaw, 0f) * Vector3.forward;
             Vector3 right = Quaternion.Euler(0f, Yaw, 0f) * Vector3.right;
-            Vector3 horizontal = (forward * input.y + right * input.x) * Speed;
-            if (horizontal.sqrMagnitude > Speed * Speed)
-                horizontal = horizontal.normalized * Speed;
+            Vector3 horizontal = (forward * input.y + right * input.x) * speed;
+            if (horizontal.sqrMagnitude > speed * speed)
+                horizontal = horizontal.normalized * speed;
             _fallSpeed = Controller.isGrounded ? -1f : _fallSpeed - 9.81f * deltaTime;
             Controller.Move((horizontal + Vector3.up * _fallSpeed) * deltaTime);
             Velocity = horizontal;
