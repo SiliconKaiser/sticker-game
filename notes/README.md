@@ -8,5 +8,6 @@ Design docs for Sticker Game. Suggested files, created when the project needs th
 
 - `todo.md`: ideas and later work not yet in the GDD.
 - `mural.md`: the plan and pipeline for the next room's mural (AI placeholder art).
+- `cutter.md`: how the mural is cut into sticker pieces (`tools/cutter/cut.py`).
 
 `notes/scrap/` is personal scratch space and is not tracked by git.
