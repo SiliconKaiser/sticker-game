@@ -8,7 +8,8 @@ generator is `tools/mural/mural.py` (prompts in `tools/mural/sections.toml`); ou
 - Room **6.3 × 5.0 m** (in the game since mural v1), mural on all four walls, the **door is the one break**, so the
   mural is one strip that never has to loop back on itself: south wall from the door (5.24 m), west (4.9 m), north
   (6.2 m), east (4.9 m), 21.24 m in all.
-- Band **1.2 m tall, 0.4–1.6 m above the floor**: the top is at standing eye height, the bottom is reached crouching.
+- Band **1.2 m tall, 0.75–1.95 m above the floor** in a 2.7 m tall room: centred on the wall (1.35 m), 20 cm below
+  standing eye height (1.55 m), so the whole band is in view standing a step back.
 - Mural area ~24 m² against ~22–25 m² of free floor, so loose stickers can mostly lie flat.
 
 ## Look

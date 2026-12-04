@@ -74,14 +74,20 @@ namespace StickerGame.Game
         /// about half a pixel, so neighbors show a hairline seam.
         /// </summary>
         const float EdgeShareHidden = 0.4f;
-        const int GridSteps = 14;
-        const float CurlDepth = 0.03f;
+        const int GridSteps = 20;
+        /// <summary>Misplaced: every edge lifts a little, and the piece's tip peels well off the wall.</summary>
+        const float CurlDepth = 0.008f;
+        const float PeelDepth = 0.04f;
+        /// <summary>The peel starts this far along the way from the middle to the tip.</summary>
+        const float PeelStart = 0.35f;
         const float LooseCurlDepth = 0.008f;
 
         public readonly Texture2D Texture;
         public readonly Mesh Flat;
         public readonly Mesh Curled;
-        /// <summary>Barely curled, for pieces lying around (so overlapping piles don't poke through each other).</summary>
+        /// <summary>
+        /// Barely curled, for pieces lying around or in the hand (so overlapping piles don't poke through each other).
+        /// </summary>
         public readonly Mesh Loose;
         /// <summary>The texture quad's lower-left corner and size, in mural meters.</summary>
         public readonly Vector2 QuadMin;
@@ -164,20 +170,43 @@ namespace StickerGame.Game
             foreach (Int2 c in piece.Cells)
                 radius = Mathf.Max(radius, Vector2.Distance(new Vector2(c.X + 0.5f, c.Y + 0.5f) * cellMeters, centroid));
             radius += 0.7f * cellMeters;
+            // The tip that peels: the cell farthest from the middle.
+            Vector2 tip = centroid;
+            foreach (Int2 c in piece.Cells)
+            {
+                var point = new Vector2(c.X + 0.5f, c.Y + 0.5f) * cellMeters;
+                if ((point - centroid).sqrMagnitude > (tip - centroid).sqrMagnitude)
+                    tip = point;
+            }
+            var peel = new Peel((tip - centroid).normalized, Vector2.Distance(tip, centroid) + 0.5f * cellMeters);
 
             return new PieceArt(texture, alpha, quadMin, quadSize,
                 new Vector2(piece.Min.X, piece.Min.Y) * cellMeters,
                 new Vector2(piece.Max.X + 1, piece.Max.Y + 1) * cellMeters,
-                BuildMesh(piece.Id, "flat", quadMin, quadSize, centroid, radius, 0f),
-                BuildMesh(piece.Id, "curled", quadMin, quadSize, centroid, radius, CurlDepth),
-                BuildMesh(piece.Id, "loose", quadMin, quadSize, centroid, radius, LooseCurlDepth));
+                BuildMesh(piece.Id, "flat", quadMin, quadSize, centroid, radius, 0f, default, 0f),
+                BuildMesh(piece.Id, "curled", quadMin, quadSize, centroid, radius, CurlDepth, peel, PeelDepth),
+                BuildMesh(piece.Id, "loose", quadMin, quadSize, centroid, radius, LooseCurlDepth, default, 0f));
+        }
+
+        readonly struct Peel
+        {
+            public readonly Vector2 Direction;
+            public readonly float Reach;
+
+            public Peel(Vector2 direction, float reach)
+            {
+                Direction = direction;
+                Reach = reach;
+            }
         }
 
         /// <summary>
         /// A grid over the texture quad. Curled: the edges lift off the surface (toward −z), more the farther they are
-        /// from the piece's middle, like a sticker that isn't pressed flat.
+        /// from the piece's middle, like a sticker that isn't pressed flat; peeled: past PeelStart of the way toward the
+        /// tip the surface rises quadratically, up to <paramref name="peelDepth"/> at the tip.
         /// </summary>
-        static Mesh BuildMesh(int id, string kind, Vector2 min, Vector2 size, Vector2 centroid, float radius, float curl)
+        static Mesh BuildMesh(int id, string kind, Vector2 min, Vector2 size, Vector2 centroid, float radius, float curl,
+            Peel peel, float peelDepth)
         {
             int n = GridSteps;
             var vertices = new Vector3[(n + 1) * (n + 1)];
@@ -192,6 +221,12 @@ namespace StickerGame.Game
                 {
                     float t = Mathf.Max(0f, (Vector2.Distance(p, centroid) / radius - 0.55f) / 0.45f);
                     z = -curl * t * t;
+                }
+                if (peelDepth > 0f)
+                {
+                    float along = Vector2.Dot(p - centroid, peel.Direction) / peel.Reach;
+                    float s = Mathf.Max(0f, (along - PeelStart) / (1f - PeelStart));
+                    z -= peelDepth * s * s;
                 }
                 vertices[j * (n + 1) + i] = new Vector3(p.x, p.y, z);
                 uvs[j * (n + 1) + i] = uv;

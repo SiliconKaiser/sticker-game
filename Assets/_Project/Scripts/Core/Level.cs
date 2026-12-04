@@ -188,7 +188,9 @@ namespace StickerGame.Core
         /// <summary>
         /// The mural room: one 21.24 m strip (tools/cutter/export.py; notes/mural.md) wrapped around four walls in reading
         /// order, starting beside the door: south (262 columns), west (245), north (310), east (245). The band is 1.2 m
-        /// tall; cells are 20 mm (GameConfig.CellMm). Ten sections follow the strip's scenes, ~40 pieces each.
+        /// tall; cells are 20 mm (GameConfig.CellMm). Ten sections follow the strip's scenes, ~40 pieces each. Where a scene
+        /// change is near a corner the section starts at the corner, so each section can be finished from its own
+        /// anchors (pieces only touch pieces on their own wall).
         /// </summary>
         /// <param name="cellsOf">The exported cell grid for an art path such as "Murals/south".</param>
         public static Level MuralRoom(Func<string, byte[]> cellsOf)
@@ -208,12 +210,12 @@ namespace StickerGame.Core
                     new Section("Octopus cave", StickerTexture.Glossy, 0),
                     new Section("Yellow submarine", StickerTexture.Glossy, 85),
                     new Section("Sunny beach", StickerTexture.Matte, 170),
-                    new Section("Fishing harbour", StickerTexture.Glossy, 285),
+                    new Section("Fishing harbour", StickerTexture.Glossy, 262),
                     new Section("Jungle river", StickerTexture.Matte, 395),
-                    new Section("Gorilla grove", StickerTexture.Matte, 505),
+                    new Section("Gorilla grove", StickerTexture.Matte, 507),
                     new Section("Desert market", StickerTexture.Matte, 605),
                     new Section("Desert fort", StickerTexture.Holographic, 705),
-                    new Section("Snow village", StickerTexture.Glossy, 805),
+                    new Section("Snow village", StickerTexture.Glossy, 817),
                     new Section("Northern lights", StickerTexture.Holographic, 920)
                 });
         }

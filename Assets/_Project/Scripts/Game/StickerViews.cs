@@ -14,6 +14,8 @@ namespace StickerGame.Game
         public MeshRenderer Renderer;
         public BoxCollider Collider;
         public Material Material;
+        /// <summary>A soft shadow on the wall, shown while the piece is misplaced.</summary>
+        public GameObject Shadow;
         public GroupView Group;
     }
 
@@ -70,6 +72,8 @@ namespace StickerGame.Game
         /// <summary>How far stickers sit off the wall, so they don't z-fight with it.</summary>
         const float CorrectLift = 0.0008f;
         const float MisplacedLift = 0.0015f;
+        /// <summary>A misplaced sticker's shadow, in wall metres: light from above, a little to the left; just above correct pieces.</summary>
+        static readonly Vector3 ShadowOffset = new Vector3(0.005f, -0.011f, MisplacedLift - CorrectLift - 0.0001f);
 
         readonly Session _session;
         readonly Room _room;
@@ -119,6 +123,13 @@ namespace StickerGame.Game
             Vector2 center = (art.BoundsMin + art.BoundsMax) / 2f, size = art.BoundsMax - art.BoundsMin;
             view.Collider.center = new Vector3(center.x, center.y, -0.002f);
             view.Collider.size = new Vector3(size.x, size.y, 0.004f);
+            view.Shadow = new GameObject("Shadow");
+            view.Shadow.transform.SetParent(go.transform, false);
+            view.Shadow.AddComponent<MeshFilter>().sharedMesh = art.Flat;
+            var shadow = view.Shadow.AddComponent<MeshRenderer>();
+            shadow.sharedMaterial = Materials.Shadow(art.Texture);
+            shadow.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            view.Shadow.SetActive(false);
             Physics.IgnoreCollision(view.Collider, _player);
             _pieces[piece.Id] = view;
             return view;
@@ -153,11 +164,15 @@ namespace StickerGame.Game
             view.Transform.localPosition = WallLocal(group.Centroid, group.Rotation, group.Offset,
                 correct ? CorrectLift : MisplacedLift);
             view.Transform.localRotation = Quaternion.Euler(0f, 0f, 90f * group.Rotation);
+            // The shadow's offset is in wall space; undo the group's turn.
+            Vector3 shadowOffset = Quaternion.Euler(0f, 0f, -90f * group.Rotation) * ShadowOffset;
             foreach (PieceView piece in view.Pieces)
             {
                 piece.Filter.sharedMesh = correct ? piece.Art.Flat : piece.Art.Curled;
                 piece.Collider.enabled = true;
                 piece.Collider.isTrigger = true;
+                piece.Shadow.SetActive(!correct);
+                piece.Shadow.transform.localPosition = shadowOffset;
             }
         }
 
@@ -175,8 +190,9 @@ namespace StickerGame.Game
             view.Transform.SetParent(hand, true);
             foreach (PieceView piece in view.Pieces)
             {
-                piece.Filter.sharedMesh = piece.Art.Curled;
+                piece.Filter.sharedMesh = piece.Art.Loose;
                 piece.Collider.enabled = false;
+                piece.Shadow.SetActive(false);
             }
         }
 
@@ -215,6 +231,7 @@ namespace StickerGame.Game
                 piece.Filter.sharedMesh = piece.Art.Loose;
                 piece.Collider.enabled = true;
                 piece.Collider.isTrigger = false;
+                piece.Shadow.SetActive(false);
             }
         }
 

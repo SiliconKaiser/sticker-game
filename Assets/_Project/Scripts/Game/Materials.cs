@@ -11,10 +11,12 @@ namespace StickerGame.Game
         static Shader _sticker;
         static Shader _ghost;
         static Shader _sparkle;
+        static Shader _shadow;
 
         static Shader StickerShader => _sticker ??= Load("Shaders/Sticker");
         static Shader GhostShader => _ghost ??= Load("Shaders/Ghost");
         static Shader SparkleShader => _sparkle ??= Load("Shaders/Sparkle");
+        static Shader ShadowShader => _shadow ??= Load("Shaders/StickerShadow");
 
         static Shader Load(string path)
         {
@@ -57,6 +59,14 @@ namespace StickerGame.Game
                 default:
                     throw new ArgumentOutOfRangeException(nameof(finish), finish, null);
             }
+            return material;
+        }
+
+        /// <summary>A soft dark silhouette of a sticker's texture, for its shadow on the wall.</summary>
+        public static Material Shadow(Texture2D texture)
+        {
+            var material = new Material(ShadowShader);
+            material.SetTexture("_BaseMap", texture);
             return material;
         }
 

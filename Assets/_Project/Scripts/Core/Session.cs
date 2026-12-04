@@ -408,7 +408,9 @@ namespace StickerGame.Core
         /// What sticking the selected item at <paramref name="aim"/> (the wall point under the crosshair, in wall mm,
         /// where the item's centroid goes) would do. Snaps to the item's own spot or to misplaced groups it belongs
         /// next to when the aim is within half a piece width and the rotation matches; otherwise it sticks exactly
-        /// where aimed. <paramref name="distanceMm"/> is how far the aimed point is from the player (see ReachMm).
+        /// where aimed. The own spot only counts once the item would touch a correctly placed piece, so a lucky
+        /// guess in open wall isn't rewarded (nor told it's the spot). <paramref name="distanceMm"/> is how far the
+        /// aimed point is from the player (see ReachMm).
         /// </summary>
         public PlacementPreview PreviewPlacement(int wall, Int2 aim, int distanceMm)
         {
@@ -423,8 +425,9 @@ namespace StickerGame.Core
             long toleranceSquared = tolerance * tolerance;
             Int2 centroid = held.Centroid;
 
-            // Its own spot.
-            if (wall == held.HomeWall && rotation == 0 && aim.DistanceSquared(CenterMm(centroid)) <= toleranceSquared)
+            // Its own spot, next to the finished part of the mural.
+            if (wall == held.HomeWall && rotation == 0 && aim.DistanceSquared(CenterMm(centroid)) <= toleranceSquared &&
+                TouchesCorrect(held))
             {
                 return Fits(held, wall, 0, Int2.Zero) == Fit.Ok
                     ? new PlacementPreview(PlacementKind.Correct, wall, 0, Int2.Zero)
@@ -463,6 +466,16 @@ namespace StickerGame.Core
             return Fits(held, wall, rotation, offset) == Fit.Ok
                 ? new PlacementPreview(PlacementKind.Misplaced, wall, rotation, offset)
                 : new PlacementPreview(PlacementKind.Invalid, wall, rotation, offset);
+        }
+
+        /// <summary>Whether a piece of the group shares a cell edge (in the finished mural) with a correctly placed piece.</summary>
+        public bool TouchesCorrect(Group group)
+        {
+            foreach (int id in group.Pieces)
+                foreach (int neighbor in _pieces[id].Neighbors)
+                    if (GroupOfPiece(neighbor).State == GroupState.Correct)
+                        return true;
+            return false;
         }
 
         /// <summary>Sticks the selected item as PreviewPlacement describes (aim in wall mm); false when it can't go there.</summary>

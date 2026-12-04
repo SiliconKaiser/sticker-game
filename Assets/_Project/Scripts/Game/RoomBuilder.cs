@@ -36,14 +36,14 @@ namespace StickerGame.Game
 
     /// <summary>
     /// Builds the mural room from its four walls: the strip runs around the room in reading order, starting beside the
-    /// door (south, west, north, east), 0.4–1.6 m above the floor, 5 cm short of each corner. The room's size follows
+    /// door (south, west, north, east), 0.75–1.95 m above the floor (centred on the wall, a little below standing eye height), 5 cm short of each corner. The room's size follows
     /// from the walls. Furniture stays below the band or away from the walls. Each wall gets a frame transform: origin at
     /// its cell (0, 0) corner, x to the right and y up as seen from inside, z into the wall.
     /// </summary>
     public sealed class Room
     {
-        public const float Height = 2.5f;
-        public const float MuralBottom = 0.40f;
+        public const float Height = 2.7f;
+        public const float MuralBottom = 0.75f;
         public const float MuralInset = 0.05f;
         /// <summary>Furniture against a wall must stay this far below the mural band.</summary>
         const float BelowBand = MuralBottom - 0.02f;
@@ -179,16 +179,16 @@ namespace StickerGame.Game
 
         void BuildFurniture()
         {
-            // A low floor bed along the north wall, under the band.
+            // A bed along the north wall, under the band.
             const float bedLeft = 0.25f, bedRight = 2.25f;
             float bedFront = Depth - 1.0f, bedMid = (bedLeft + bedRight) / 2, bedZ = (bedFront + Depth) / 2;
-            Box("Bed frame", new Vector3(bedMid, 0.08f, bedZ), new Vector3(bedRight - bedLeft, 0.16f, Depth - bedFront - 0.01f),
+            Box("Bed frame", new Vector3(bedMid, 0.16f, bedZ), new Vector3(bedRight - bedLeft, 0.32f, Depth - bedFront - 0.01f),
                 Materials.Solid(new Color(0.2f, 0.45f, 0.85f), 0.35f));
-            Box("Mattress", new Vector3(bedMid, 0.23f, bedZ), new Vector3(bedRight - bedLeft - 0.04f, 0.14f, Depth - bedFront - 0.05f),
+            Box("Mattress", new Vector3(bedMid, 0.41f, bedZ), new Vector3(bedRight - bedLeft - 0.04f, 0.18f, Depth - bedFront - 0.05f),
                 Materials.Solid(new Color(0.97f, 0.96f, 0.93f), 0.1f)).AddComponent<SetDownSurface>();
-            Box("Blanket", new Vector3(bedMid + 0.22f, 0.315f, bedZ), new Vector3(bedRight - bedLeft - 0.46f, 0.03f, Depth - bedFront - 0.02f),
+            Box("Blanket", new Vector3(bedMid + 0.22f, 0.515f, bedZ), new Vector3(bedRight - bedLeft - 0.46f, 0.03f, Depth - bedFront - 0.02f),
                 Materials.Solid(new Color(1f, 0.78f, 0.15f), 0.1f)).AddComponent<SetDownSurface>();
-            var pillow = Box("Pillow", new Vector3(bedLeft + 0.25f, 0.34f, bedZ + 0.05f), new Vector3(0.36f, 0.08f, 0.6f),
+            var pillow = Box("Pillow", new Vector3(bedLeft + 0.25f, 0.55f, bedZ + 0.05f), new Vector3(0.36f, 0.1f, 0.6f),
                 Materials.Solid(new Color(1f, 0.65f, 0.75f), 0.1f));
             CheckBelowBand(pillow);
             ScatterAreas.Add(new ScatterArea("Bed", bedLeft + 0.5f, bedFront + 0.15f, bedRight - 0.15f, Depth - 0.15f));
@@ -260,7 +260,7 @@ namespace StickerGame.Game
                 Box("Ceiling lamp", new Vector3(lampX, Height - 0.05f, Depth / 2), new Vector3(0.4f, 0.08f, 0.4f),
                     Materials.Solid(new Color(1f, 0.97f, 0.9f), 0f, 1.5f));
             }
-            PointLight("Window light", new Vector3(Width - 0.6f, 1.8f, Depth / 2), new Color(0.75f, 0.85f, 1f), 0.9f, 4f);
+            PointLight("Window light", new Vector3(Width - 0.6f, 2.0f, Depth / 2), new Color(0.75f, 0.85f, 1f), 0.9f, 4f);
         }
 
         Light PointLight(string name, Vector3 position, Color color, float intensity, float range)

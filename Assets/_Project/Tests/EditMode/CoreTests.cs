@@ -27,6 +27,20 @@ namespace StickerGame.Tests
                 pieces += wall.PieceCount;
             }
             Assert.That(pieces, Is.InRange(350, 450));
+
+            // Every piece can be reached from its section's anchors through its own section.
+            Session session = Session.Create(new GameConfig(), ShippedRoom(), 1, 2, new[] { 1 });
+            for (int s = 0; s < session.Sections.Count; s++)
+            {
+                var reached = new HashSet<int>(session.Pieces.Where(p => p.Section == s &&
+                    session.GroupOfPiece(p.Id).State == GroupState.Correct).Select(p => p.Id));
+                var queue = new Queue<int>(reached);
+                while (queue.Count > 0)
+                    foreach (int n in session.Pieces[queue.Dequeue()].Neighbors)
+                        if (session.Pieces[n].Section == s && reached.Add(n))
+                            queue.Enqueue(n);
+                Assert.AreEqual(session.SectionPieceCount(s), reached.Count, session.Sections[s].Name);
+            }
         }
 
         [Test]
@@ -192,6 +206,28 @@ namespace StickerGame.Tests
         }
 
         [Test]
+        public void OwnSpotOnlyCountsNextToTheFinishedPart()
+        {
+            Session session = TestLevels.Room();
+            // A loose piece that touches no correct piece, but has a neighbor that does.
+            Piece lonely = TestLevels.LoosePieces(session, 0).First(p => !TestLevels.Connected(session, p) &&
+                p.Neighbors.Any(n => session.GroupOfPiece(n).State == GroupState.Loose &&
+                                     TestLevels.Connected(session, session.Pieces[n])));
+            Piece bridge = session.Pieces[lonely.Neighbors.First(n => session.GroupOfPiece(n).State == GroupState.Loose &&
+                                                                      TestLevels.Connected(session, session.Pieces[n]))];
+
+            TestLevels.Hold(session, lonely, rotation: 0);
+            PlacementPreview guess = session.PreviewPlacement(0, session.CenterMm(lonely.Centroid), 1000);
+            Assert.AreEqual(PlacementKind.Misplaced, guess.Kind, "no snap, and no hint that this is its spot");
+            session.Release();
+
+            TestLevels.Hold(session, bridge, rotation: 0);
+            Assert.IsTrue(session.Place(0, session.CenterMm(bridge.Centroid), 1000));
+            TestLevels.Hold(session, lonely, rotation: 0);
+            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, session.CenterMm(lonely.Centroid), 1000).Kind);
+        }
+
+        [Test]
         public void NothingSticksBeyondArmsReach()
         {
             Session session = TestLevels.Room();
@@ -209,7 +245,7 @@ namespace StickerGame.Tests
                                                      session.GroupOfPiece(p.Id).State == GroupState.Loose);
             TestLevels.Hold(session, blocker, rotation: 0);
             // A spot on wall A where the blocker fits (clear of anchors and the window).
-            Piece target = TestLevels.LoosePieces(session, 0).First(p => !p.IsEdge &&
+            Piece target = TestLevels.LoosePieces(session, 0).First(p => !p.IsEdge && TestLevels.Connected(session, p) &&
                 session.PreviewPlacement(0, session.CenterMm(p.Centroid), 1000).Kind == PlacementKind.Misplaced);
             Assert.IsTrue(session.Place(0, session.CenterMm(target.Centroid), 1000));
             Assert.AreEqual(GroupState.Misplaced, session.GroupOfPiece(blocker.Id).State);
@@ -286,7 +322,8 @@ namespace StickerGame.Tests
         public void NeighborsJoinIntoAGroupThatMovesAndSnapsAsOne()
         {
             Session session = TestLevels.Room();
-            (Piece a, Piece b, Int2 shift) = TestLevels.NeighborPairWithFreeShift(session, 0);
+            (Piece a, Piece b, Int2 shift) = TestLevels.NeighborPairWithFreeShift(session, 0,
+                (x, y) => TestLevels.Connected(session, x) || TestLevels.Connected(session, y));
 
             TestLevels.Hold(session, a, rotation: 0);
             Assert.IsTrue(session.Place(0, session.CenterMm(a.Centroid + shift), 1000));
@@ -355,14 +392,8 @@ namespace StickerGame.Tests
             Session session = TestLevels.Room();
             for (int s = 0; s < session.Sections.Count; s++)
             {
-                foreach (Piece piece in session.Pieces.Where(p => p.Section == s).ToList())
-                {
-                    if (session.GroupOfPiece(piece.Id).State == GroupState.Correct)
-                        continue;
-                    Assert.IsFalse(session.IsSectionComplete(s));
-                    TestLevels.Hold(session, piece, rotation: 0);
-                    Assert.IsTrue(session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000), $"piece {piece.Id}");
-                }
+                Assert.IsFalse(session.IsSectionComplete(s));
+                TestLevels.PlaceCorrectly(session, p => p.Section == s);
                 Assert.IsTrue(session.IsSectionComplete(s));
                 List<GameEvent> events = session.DrainEvents();
                 CollectionAssert.AreEqual(new[] { s }, events.Where(e => e.Kind == GameEventKind.SectionCompleted).Select(e => e.Section));
@@ -425,13 +456,7 @@ namespace StickerGame.Tests
             Group pair = session.GroupOfPiece(a.Id);
 
             // Everything else in both sections goes in first.
-            foreach (Piece piece in session.Pieces.Where(p => p.Section <= 1 && p.Id != a.Id && p.Id != b.Id).ToList())
-            {
-                if (session.GroupOfPiece(piece.Id).State == GroupState.Correct)
-                    continue;
-                TestLevels.Hold(session, piece, rotation: 0);
-                Assert.IsTrue(session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000), $"piece {piece.Id}");
-            }
+            TestLevels.PlaceCorrectly(session, p => p.Section <= 1 && p.Id != a.Id && p.Id != b.Id);
             Assert.IsFalse(session.IsSectionComplete(0));
             Assert.IsFalse(session.IsSectionComplete(1));
             session.DrainEvents();
@@ -519,8 +544,26 @@ namespace StickerGame.Tests
         public static IEnumerable<Piece> LoosePieces(Session session, int wall) =>
             session.Pieces.Where(p => p.HomeWall == wall && session.GroupOfPiece(p.Id).State == GroupState.Loose);
 
+        /// <summary>A loose piece next to a correctly placed one, so its own spot counts.</summary>
         public static Piece LoosePiece(Session session, int wall, bool inner = false) =>
-            LoosePieces(session, wall).First(p => !inner || !p.IsEdge);
+            LoosePieces(session, wall).First(p => (!inner || !p.IsEdge) && Connected(session, p));
+
+        public static bool Connected(Session session, Piece piece) => session.TouchesCorrect(session.GroupOfPiece(piece.Id));
+
+        /// <summary>Puts the chosen pieces in their own spots, always one that touches the finished part next.</summary>
+        public static void PlaceCorrectly(Session session, Func<Piece, bool> which)
+        {
+            while (true)
+            {
+                List<Piece> left = session.Pieces.Where(p => which(p) && session.GroupOfPiece(p.Id).State != GroupState.Correct).ToList();
+                if (left.Count == 0)
+                    return;
+                Piece next = left.FirstOrDefault(p => Connected(session, p));
+                Assert.IsNotNull(next, $"pieces {string.Join(",", left.Select(p => p.Id))} can't be reached from correct ones");
+                Hold(session, next, rotation: 0);
+                Assert.IsTrue(session.Place(next.HomeWall, session.CenterMm(next.Centroid), 1000), $"piece {next.Id}");
+            }
+        }
 
         public static Group Hold(Session session, Piece piece, int? rotation = null)
         {
@@ -560,14 +603,15 @@ namespace StickerGame.Tests
         }
 
         /// <summary>Two loose neighbors and a shift (beyond snapping range) where both fit, misplaced.</summary>
-        public static (Piece, Piece, Int2) NeighborPairWithFreeShift(Session session, int wall)
+        public static (Piece, Piece, Int2) NeighborPairWithFreeShift(Session session, int wall,
+            Func<Piece, Piece, bool> accept = null)
         {
             WallSpec spec = session.Walls[wall];
             foreach (Piece a in LoosePieces(session, wall))
             foreach (int bId in a.Neighbors)
             {
                 Piece b = session.Pieces[bId];
-                if (session.GroupOfPiece(b.Id).State != GroupState.Loose)
+                if (session.GroupOfPiece(b.Id).State != GroupState.Loose || (accept != null && !accept(a, b)))
                     continue;
                 for (int dy = -30; dy <= 30; dy += 3)
                 for (int dx = -50; dx <= 50; dx += 3)

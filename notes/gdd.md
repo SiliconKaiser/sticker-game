@@ -55,7 +55,9 @@ While aiming a held piece/group at the wall, a snap preview shows when all of th
 
 - the crosshair is within **half a piece width** of the true position,
 - the **rotation is correct**,
-- the player is within **arm's reach of the wall (1.5 m)**.
+- the player is within **arm's reach of the wall (1.5 m)**,
+- the piece/group would **touch a correctly placed piece** (an anchor or one placed before). A spot in open wall
+  never snaps or hints, so guessing isn't rewarded; the finished part grows outward from the anchors.
 
 Together these make sweeping the walls with a piece impractical. If the target spot is blocked by a misplaced
 sticker, the preview still shows at the snapped position but **red** ("can't place here"). The same tolerance applies
@@ -110,12 +112,13 @@ Goal: prove the core loop and get real numbers for pacing.
 
 - **One children's room**, 6.3 × 5.0 m: gray walls, everything else colorful. A low bed, a low toy bench, a play
   table in the room, a window above the band.
-- **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.4–1.6 m, running around all four walls from the door and
+- **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m (room 2.7 m tall), running around all four walls from the door and
   continuing around the corners; no piece crosses a corner.
 - About **400 pieces** in total, cut as above, ~5% anchors.
 - Pieces scattered on the **floor and surfaces** (bed, bench, table) only.
 - Textures: one per wall (matte, glossy, holographic), with lighting good enough to read them.
-- Full verb set and controls above, group snapping, red blocked hint, curled misplaced edges.
+- Full verb set and controls above, group snapping, red blocked hint, misplaced stickers clearly
+  unstuck (tip peeling up to 4 cm off the wall, soft shadow on the wall), correct ones flat.
 - **Sections:** the strip is split into 10 horizontal sections along its scenes (Octopus cave … Northern lights,
   `Levels.MuralRoom`), ~40 pieces each; a piece belongs to the section its centre is in, so section borders follow
   piece outlines, and a section may run around a corner. Each section has its own sticker finish (matte, glossy,

@@ -18,8 +18,10 @@ namespace StickerGame.Game
         const ulong LevelSeed = 20261201;
         const float InspectDegreesPerPixel = 0.3f;
         const float LookDegreesPerPixel = 0.09f;
-        /// <summary>Turn rate at full right-stick deflection. The stick is curved, so small deflections aim finely.</summary>
+        /// <summary>Turn rate at full right-stick deflection. The stick is curved (StickCurve), so most of its travel aims finely.</summary>
         const float StickDegreesPerSecond = 150f;
+        /// <summary>The share of the turn rate that grows linearly with the stick; the rest grows with its cube.</summary>
+        const float StickLinearShare = 0.1f;
         const float InspectStickDegreesPerSecond = 180f;
         static readonly Vector3 HandPosition = new Vector3(0.3f, -0.3f, 0.72f);
         static readonly Quaternion HandRotation = Quaternion.Euler(12f, -14f, 0f);
@@ -194,7 +196,7 @@ namespace StickerGame.Game
             bool mouseLocked = Cursor.lockState == CursorLockMode.Locked;
             Vector2 mouse = _scripted || !mouseLocked ? Vector2.zero : _controls.Look.ReadValue<Vector2>();
             Vector2 stick = _scripted ? Vector2.zero : _controls.LookStick.ReadValue<Vector2>();
-            stick *= stick.magnitude * Time.deltaTime;
+            stick = StickCurve(stick) * Time.deltaTime;
             if (_inspecting)
             {
                 Vector2 tilt = mouse * InspectDegreesPerPixel + stick * InspectStickDegreesPerSecond;
@@ -664,6 +666,16 @@ namespace StickerGame.Game
 
         // ------------------------------------------------------------------ scripted setups (screenshots)
 
+        /// <summary>
+        /// Shapes the stick (already past the Input System's dead zone, 0..1) into a share of the full turn rate:
+        /// a·r + (1 − a)·r³ along the stick's direction. Half tilt turns at 14% of full speed, three quarters at 45%.
+        /// </summary>
+        static Vector2 StickCurve(Vector2 stick)
+        {
+            float r = Mathf.Min(1f, stick.magnitude);
+            return stick * (StickLinearShare + (1f - StickLinearShare) * r * r);
+        }
+
         static string Argument(string name)
         {
             string[] args = Environment.GetCommandLineArgs();
@@ -722,13 +734,45 @@ namespace StickerGame.Game
                 game.Refresh();
             }
 
-            static Piece LoosePieceNear(GameController game, int wall, Vector2 muralFraction)
+            static Piece LoosePieceNear(GameController game, int wall, Vector2 muralFraction, bool connected = false)
             {
                 WallSpec spec = game._session.Walls[wall];
                 var point = new Int2((int)(spec.Width * muralFraction.x), (int)(spec.Height * muralFraction.y));
                 return game._session.Pieces
-                    .Where(p => p.HomeWall == wall && game._session.GroupOfPiece(p.Id).State == GroupState.Loose)
+                    .Where(p => p.HomeWall == wall && game._session.GroupOfPiece(p.Id).State == GroupState.Loose &&
+                                (!connected || Connected(game, p)))
                     .OrderBy(p => p.Centroid.DistanceSquared(point)).First();
+            }
+
+            /// <summary>Whether the piece's own spot counts yet (it touches a correct piece).</summary>
+            static bool Connected(GameController game, Piece piece) =>
+                game._session.TouchesCorrect(game._session.GroupOfPiece(piece.Id));
+
+            /// <summary>
+            /// Puts the chosen loose pieces in their own spots, growing out from the correct ones; each reachable piece
+            /// goes in with the given chance per pass.
+            /// </summary>
+            static void PlaceConnected(GameController game, Func<Piece, bool> which, float chance = 1f, int passes = 1000)
+            {
+                Session session = game._session;
+                var rng = new System.Random(5);
+                for (int pass = 0; pass < passes; pass++)
+                {
+                    bool placed = false;
+                    foreach (Piece piece in session.Pieces.Where(p => which(p) &&
+                                 session.GroupOfPiece(p.Id).State == GroupState.Loose).ToList())
+                    {
+                        if (!Connected(game, piece) || rng.NextDouble() > chance)
+                            continue;
+                        Hold(game, piece, rotation: 0);
+                        if (!session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000))
+                            throw new InvalidOperationException($"Piece {piece.Id} didn't go into its spot.");
+                        game.ProcessEvents();
+                        placed = true;
+                    }
+                    if (!placed && chance >= 1f)
+                        return;
+                }
             }
 
             static void Hold(GameController game, Piece piece, int rotation)
@@ -754,7 +798,7 @@ namespace StickerGame.Game
 
             static void AimHeldAtOwnSpot(GameController game, int wall, Vector2 offset)
             {
-                Piece piece = LoosePieceNear(game, wall, new Vector2(0.5f, 0.7f));
+                Piece piece = LoosePieceNear(game, wall, new Vector2(0.5f, 0.7f), connected: true);
                 Hold(game, piece, rotation: 0);
                 Face(game, wall, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f) + offset / game._cell, 1.0f);
             }
@@ -782,7 +826,7 @@ namespace StickerGame.Game
             {
                 Session session = game._session;
                 Piece piece = TestablePieces(game, 2)
-                    .Where(p => p.Centroid.X > 30 && p.Centroid.X < 90)
+                    .Where(p => p.Centroid.X > 30 && p.Centroid.X < 90 && Connected(game, p))
                     .OrderBy(p => p.Centroid.Y).First();
                 Hold(game, piece, rotation: 0);
                 Face(game, 2, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.3f);
@@ -791,7 +835,7 @@ namespace StickerGame.Game
             /// <summary>Crouched in front of a wall, holding a piece from its bottom row.</summary>
             static void CrouchedAtTheBottom(GameController game)
             {
-                Piece piece = TestablePieces(game, 3).OrderBy(p => p.Centroid.Y).First();
+                Piece piece = TestablePieces(game, 3).Where(p => Connected(game, p)).OrderBy(p => p.Centroid.Y).First();
                 Hold(game, piece, rotation: 0);
                 game._player.ToggleCrouch();
                 game._player.Move(Vector2.zero, 1f); // finishes lowering the eyes
@@ -805,7 +849,7 @@ namespace StickerGame.Game
             static void Blocked(GameController game)
             {
                 Session session = game._session;
-                Piece target = LoosePieceNear(game, 0, new Vector2(0.4f, 0.7f));
+                Piece target = LoosePieceNear(game, 0, new Vector2(0.4f, 0.7f), connected: true);
                 Piece blocker = LoosePieceNear(game, 2, new Vector2(0.5f, 0.5f));
                 Hold(game, blocker, rotation: 1);
                 Int2 aim = session.CenterMm(new Int2(target.Centroid.X + 3, target.Centroid.Y - 2)) + new Int2(7, -4);
@@ -850,15 +894,7 @@ namespace StickerGame.Game
             static void Progress(GameController game)
             {
                 Session session = game._session;
-                var rng = new System.Random(5);
-                foreach (Piece piece in session.Pieces.ToList())
-                {
-                    if (session.GroupOfPiece(piece.Id).State != GroupState.Loose || rng.NextDouble() > 0.65)
-                        continue;
-                    Hold(game, piece, rotation: 0);
-                    session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000);
-                    game.ProcessEvents();
-                }
+                PlaceConnected(game, _ => true, chance: 0.3f, passes: 5);
                 // A misplaced pair on the north wall.
                 Piece a = session.Pieces.First(p => p.HomeWall == 1 && session.GroupOfPiece(p.Id).State == GroupState.Loose &&
                                                     p.Neighbors.Any(n => session.GroupOfPiece(n).State == GroupState.Loose));
@@ -895,14 +931,7 @@ namespace StickerGame.Game
                 Session session = game._session;
                 // The desert market, on the north wall: watch it sweep into one picture.
                 const int section = 6;
-                foreach (Piece piece in session.Pieces.Where(p => p.Section == section).ToList())
-                {
-                    if (session.GroupOfPiece(piece.Id).State != GroupState.Loose)
-                        continue;
-                    Hold(game, piece, rotation: 0);
-                    session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000);
-                    game.ProcessEvents();
-                }
+                PlaceConnected(game, p => p.Section == section);
                 List<Piece> market = session.Pieces.Where(p => p.Section == section).ToList();
                 Face(game, 2, new Vector2((market.Min(p => p.Min.X) + market.Max(p => p.Max.X)) / 2f, 30f), 2.3f);
             }
