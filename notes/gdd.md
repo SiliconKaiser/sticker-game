@@ -115,8 +115,12 @@ Goal: prove the core loop and get real numbers for pacing.
 - About **400 pieces** in total, cut as above, ~5% anchors.
 - Pieces scattered on the **floor and surfaces** (bed, bench, table) only.
 - Textures: one per wall (matte, glossy, holographic), with lighting good enough to read them.
-- Full verb set and controls above, group snapping, red blocked hint, curled misplaced edges, section-complete
-  animation (one section per image).
+- Full verb set and controls above, group snapping, red blocked hint, curled misplaced edges.
+- **Sections:** the strip is split into 10 horizontal sections along its scenes (Octopus cave … Northern lights,
+  `Levels.MuralRoom`), ~40 pieces each; a piece belongs to the section its centre is in, so section borders follow
+  piece outlines, and a section may run around a corner. Each section has its own sticker finish (matte, glossy,
+  holographic) and ~5% anchors. While a section is being worked on its seams show; when its last piece goes in, a
+  golden front sweeps out from its middle with sparkles and leaves one seamless picture.
 - **No saving**; every session is a fresh scatter.
 - Placeholder art.
 
@@ -124,7 +128,6 @@ Goal: prove the core loop and get real numbers for pacing.
 
 - **Piece count / playtime.** Target ~4 h of play. 5,000 pieces was the first guess, but at real jigsaw pace
   (~1–2 pieces/min) 4 h is more like 300–600 pieces. Decide after the slice measures time per piece.
-- **What a section is.** For now one wall = one section; the strip's biomes don't line up with the walls.
 - **Rotational look-alikes and skinny pieces:** the offline cutter doesn't check for them yet (the old in-game
   Voronoi cutter did).
 - **Groups around corners:** the image continues around corners, but a group can't bend around one.

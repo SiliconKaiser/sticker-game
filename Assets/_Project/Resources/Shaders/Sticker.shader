@@ -1,7 +1,9 @@
 // Stickers and the room. Lit by URP's PBR lighting, with:
 // - alpha cutout (piece shapes), a plain backing color on the back face,
 // - a fake room reflection for glossy stickers (no reflection probes needed),
-// - a view-dependent rainbow for holographic stickers, and a glow for effects.
+// - a view-dependent rainbow for holographic stickers, and a glow for effects,
+// - a reveal: only the part within _Reveal metres of a centre is drawn (ragged by noise), with a golden, glinting
+//   front; used when a finished section appears seamless.
 Shader "StickerGame/Sticker"
 {
     Properties
@@ -16,6 +18,8 @@ Shader "StickerGame/Sticker"
         _Cutoff ("Alpha cutoff", Range(0, 1)) = 0.5
         _BackColor ("Back color", Color) = (0.93, 0.92, 0.89, 1)
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 0
+        _Reveal ("Reveal front (m)", Float) = 1000
+        _RevealCenter ("Reveal centre (uv) and metres per uv", Vector) = (0.5, 0.5, 1, 1)
     }
 
     SubShader
@@ -39,7 +43,29 @@ Shader "StickerGame/Sticker"
             half _Glow;
             half _Cutoff;
             half _Cull;
+            float _Reveal;
+            float4 _RevealCenter;
         CBUFFER_END
+
+        float RevealHash(float2 p)
+        {
+            return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+        }
+
+        float RevealNoise(float2 p)
+        {
+            float2 i = floor(p), f = frac(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return lerp(lerp(RevealHash(i), RevealHash(i + float2(1, 0)), f.x),
+                        lerp(RevealHash(i + float2(0, 1)), RevealHash(i + float2(1, 1)), f.x), f.y);
+        }
+
+        // Metres from the reveal centre, ragged by noise (up to 0.12 m): the front reaches a point at this _Reveal.
+        float RevealAt(float2 uv)
+        {
+            float2 m = (uv - _RevealCenter.xy) * _RevealCenter.zw;
+            return length(m) + RevealNoise(m * 9.0) * 0.12;
+        }
         ENDHLSL
 
         Pass
@@ -92,6 +118,11 @@ Shader "StickerGame/Sticker"
             {
                 half4 texel = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _BaseColor;
                 clip(texel.a - _Cutoff);
+                float behindFront = _Reveal - RevealAt(input.uv);
+                clip(behindFront);
+                half front = saturate(1.0 - behindFront / 0.1);
+                float2 metres = (input.uv - _RevealCenter.xy) * _RevealCenter.zw;
+                half glint = step(0.97, RevealHash(floor(metres * 150.0))) * saturate(1.0 - behindFront / 0.35);
 
                 float3 normal = normalize(input.normalWS) * (frontFace ? 1.0 : -1.0);
                 float3 view = GetWorldSpaceNormalizeViewDir(input.positionWS);
@@ -129,7 +160,9 @@ Shader "StickerGame/Sticker"
                 surface.normalTS = half3(0, 0, 1);
                 surface.emission = room * fresnel * gloss * 0.35
                                    + rainbow * sheen * 0.22
-                                   + (albedo * 0.85 + 0.15) * _Glow;
+                                   + (albedo * 0.85 + 0.15) * _Glow
+                                   + half3(1.0, 0.8, 0.35) * (front * front * 2.5)
+                                   + glint * 2.5;
 
                 half4 color = UniversalFragmentPBR(lighting, surface);
                 color.a = 1;
@@ -174,6 +207,7 @@ Shader "StickerGame/Sticker"
             half4 Frag(Varyings input) : SV_Target
             {
                 clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).a * _BaseColor.a - _Cutoff);
+                clip(_Reveal - RevealAt(input.uv));
                 return 0;
             }
             ENDHLSL

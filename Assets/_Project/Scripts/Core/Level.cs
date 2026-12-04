@@ -11,23 +11,80 @@ namespace StickerGame.Core
     }
 
     /// <summary>
+    /// A stretch of the mural strip with its own theme and sticker finish. A piece belongs to the section its centroid
+    /// lies in, so section borders follow the pieces' outlines. A section can run around a corner.
+    /// </summary>
+    public sealed class Section
+    {
+        public readonly string Name;
+        public readonly StickerTexture Texture;
+        /// <summary>The first strip column (cells from the strip's left end) of the section.</summary>
+        public readonly int Start;
+
+        public Section(string name, StickerTexture texture, int start)
+        {
+            Name = name;
+            Texture = texture;
+            Start = start;
+        }
+    }
+
+    /// <summary>A level: walls that together make one strip, left to right, and the strip's sections.</summary>
+    public sealed class Level
+    {
+        public readonly WallSpec[] Walls;
+        public readonly Section[] Sections;
+        readonly int[] _stripStart;
+
+        public Level(WallSpec[] walls, Section[] sections)
+        {
+            if (walls.Length == 0 || sections.Length == 0)
+                throw new ArgumentException("A level needs walls and sections.");
+            Walls = walls;
+            Sections = sections;
+            _stripStart = new int[walls.Length];
+            int length = 0;
+            for (int w = 0; w < walls.Length; w++)
+            {
+                _stripStart[w] = length;
+                length += walls[w].Width;
+            }
+            if (sections[0].Start != 0)
+                throw new ArgumentException($"The first section, {sections[0].Name}, must start at column 0.");
+            for (int s = 1; s < sections.Length; s++)
+                if (sections[s].Start <= sections[s - 1].Start || sections[s].Start >= length)
+                    throw new ArgumentException($"Section {sections[s].Name} starts at {sections[s].Start}, out of order or past the strip's {length} columns.");
+        }
+
+        /// <summary>The strip column of a wall's column 0.</summary>
+        public int StripStart(int wall) => _stripStart[wall];
+
+        /// <summary>The section a strip column is in.</summary>
+        public int SectionAt(int stripColumn)
+        {
+            int section = 0;
+            while (section + 1 < Sections.Length && Sections[section + 1].Start <= stripColumn)
+                section++;
+            return section;
+        }
+    }
+
+    /// <summary>
     /// One wall's mural, already cut into pieces: a grid of cells (origin bottom-left as seen from inside the room),
     /// each owned by one of the wall's pieces (0 .. PieceCount − 1) or by none (−1, not mural). Every piece owns at least
-    /// one cell and its cells are 4-connected. Every wall shows one image and is one section.
+    /// one cell and its cells are 4-connected.
     /// </summary>
     public sealed class WallSpec
     {
         public readonly string Name;
         /// <summary>Where the wall's art lives (the Unity layer loads "&lt;Art&gt;-image" and "&lt;Art&gt;-labels").</summary>
         public readonly string Art;
-        public readonly StickerTexture Texture;
         public readonly int Width;
         public readonly int Height;
         public readonly int PieceCount;
         readonly int[] _owner;
 
-        public WallSpec(string name, string art, StickerTexture texture, int width, int height, int[] owner,
-            int pieceCount)
+        public WallSpec(string name, string art, int width, int height, int[] owner, int pieceCount)
         {
             if (width <= 0 || height <= 0)
                 throw new ArgumentException($"Wall {name} is empty.");
@@ -37,7 +94,6 @@ namespace StickerGame.Core
                 throw new ArgumentException($"Wall {name} has no pieces.");
             Name = name;
             Art = art;
-            Texture = texture;
             Width = width;
             Height = height;
             PieceCount = pieceCount;
@@ -49,7 +105,7 @@ namespace StickerGame.Core
         /// Reads a cell grid exported by tools/cutter/export.py: "STKP", int32 width, height and piece count (little
         /// endian), then a uint16 owner per cell, row-major from the bottom row, 0xFFFF for none.
         /// </summary>
-        public static WallSpec FromCells(string name, string art, StickerTexture texture, byte[] data)
+        public static WallSpec FromCells(string name, string art, byte[] data)
         {
             const int header = 16;
             if (data.Length < header || data[0] != 'S' || data[1] != 'T' || data[2] != 'K' || data[3] != 'P')
@@ -63,7 +119,7 @@ namespace StickerGame.Core
                 int value = data[header + 2 * i] | (data[header + 2 * i + 1] << 8);
                 owner[i] = value == 0xFFFF ? -1 : value;
             }
-            return new WallSpec(name, art, texture, width, height, owner, pieces);
+            return new WallSpec(name, art, width, height, owner, pieces);
         }
 
         static int ReadInt(byte[] data, int at) =>
@@ -131,22 +187,35 @@ namespace StickerGame.Core
     {
         /// <summary>
         /// The mural room: one 21.24 m strip (tools/cutter/export.py; notes/mural.md) wrapped around four walls in reading
-        /// order, starting beside the door: south, west, north, east. The band is 1.2 m tall; cells are 20 mm
-        /// (GameConfig.CellMm).
+        /// order, starting beside the door: south (262 columns), west (245), north (310), east (245). The band is 1.2 m
+        /// tall; cells are 20 mm (GameConfig.CellMm). Ten sections follow the strip's scenes, ~40 pieces each.
         /// </summary>
         /// <param name="cellsOf">The exported cell grid for an art path such as "Murals/south".</param>
-        public static WallSpec[] MuralRoom(Func<string, byte[]> cellsOf)
+        public static Level MuralRoom(Func<string, byte[]> cellsOf)
         {
-            WallSpec Wall(string name, string art, StickerTexture texture) =>
-                WallSpec.FromCells(name, art, texture, cellsOf(art));
+            WallSpec Wall(string name, string art) => WallSpec.FromCells(name, art, cellsOf(art));
 
-            return new[]
-            {
-                Wall("Coral reef & beach", "Murals/south", StickerTexture.Glossy),
-                Wall("Harbour & jungle", "Murals/west", StickerTexture.Matte),
-                Wall("Desert market", "Murals/north", StickerTexture.Matte),
-                Wall("Snowy mountains", "Murals/east", StickerTexture.Holographic)
-            };
+            return new Level(
+                new[]
+                {
+                    Wall("South wall", "Murals/south"),
+                    Wall("West wall", "Murals/west"),
+                    Wall("North wall", "Murals/north"),
+                    Wall("East wall", "Murals/east")
+                },
+                new[]
+                {
+                    new Section("Octopus cave", StickerTexture.Glossy, 0),
+                    new Section("Yellow submarine", StickerTexture.Glossy, 85),
+                    new Section("Sunny beach", StickerTexture.Matte, 170),
+                    new Section("Fishing harbour", StickerTexture.Glossy, 285),
+                    new Section("Jungle river", StickerTexture.Matte, 395),
+                    new Section("Gorilla grove", StickerTexture.Matte, 505),
+                    new Section("Desert market", StickerTexture.Matte, 605),
+                    new Section("Desert fort", StickerTexture.Holographic, 705),
+                    new Section("Snow village", StickerTexture.Glossy, 805),
+                    new Section("Northern lights", StickerTexture.Holographic, 920)
+                });
         }
     }
 }

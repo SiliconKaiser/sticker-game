@@ -5,14 +5,16 @@ using UnityEngine.Rendering;
 
 namespace StickerGame.Game
 {
-    /// <summary>Creates materials from the project's two shaders (kept in Resources so builds include them).</summary>
+    /// <summary>Creates materials from the project's shaders (kept in Resources so builds include them).</summary>
     public static class Materials
     {
         static Shader _sticker;
         static Shader _ghost;
+        static Shader _sparkle;
 
         static Shader StickerShader => _sticker ??= Load("Shaders/Sticker");
         static Shader GhostShader => _ghost ??= Load("Shaders/Ghost");
+        static Shader SparkleShader => _sparkle ??= Load("Shaders/Sparkle");
 
         static Shader Load(string path)
         {
@@ -55,6 +57,14 @@ namespace StickerGame.Game
                 default:
                     throw new ArgumentOutOfRangeException(nameof(finish), finish, null);
             }
+            return material;
+        }
+
+        /// <summary>Additive particles.</summary>
+        public static Material Sparkle(Texture2D texture)
+        {
+            var material = new Material(SparkleShader);
+            material.SetTexture("_BaseMap", texture);
             return material;
         }
 

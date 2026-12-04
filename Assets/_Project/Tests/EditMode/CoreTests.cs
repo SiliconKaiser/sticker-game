@@ -9,13 +9,13 @@ namespace StickerGame.Tests
 {
     public class WallTests
     {
-        static WallSpec[] ShippedRoom() =>
+        static Level ShippedRoom() =>
             Levels.MuralRoom(art => File.ReadAllBytes($"Assets/_Project/Resources/{art}-cells.bytes"));
 
         [Test]
         public void ShippedMuralRoomHasFourBandsOfValidPieces()
         {
-            WallSpec[] walls = ShippedRoom();
+            WallSpec[] walls = ShippedRoom().Walls;
             Assert.AreEqual(4, walls.Length);
             int pieces = 0;
             foreach (WallSpec wall in walls)
@@ -35,13 +35,15 @@ namespace StickerGame.Tests
             Session session = Session.Create(new GameConfig(), ShippedRoom(), 1, 2, new[] { 5, 1 });
             Assert.AreEqual(session.Walls.Sum(w => w.PieceCount), session.Pieces.Count);
             Assert.IsFalse(session.IsComplete);
+            for (int s = 0; s < session.Sections.Count; s++)
+                Assert.That(session.SectionPieceCount(s), Is.InRange(20, 70), session.Sections[s].Name);
         }
 
         [Test]
         public void CellGridIsReadBottomRowFirst()
         {
             // 3 × 2 cells: bottom row 0 0 1, top row none 1 1.
-            WallSpec wall = WallSpec.FromCells("Tiny", "none", StickerTexture.Matte,
+            WallSpec wall = WallSpec.FromCells("Tiny", "none",
                 CellBytes(3, 2, 2, 0, 0, 1, 0xFFFF, 1, 1));
             Assert.AreEqual(0, wall.OwnerAt(0, 0));
             Assert.AreEqual(1, wall.OwnerAt(2, 0));
@@ -54,19 +56,19 @@ namespace StickerGame.Tests
         public void BrokenCellGridsAreRejected()
         {
             // A piece in two parts.
-            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Split", "none", StickerTexture.Matte,
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Split", "none",
                 CellBytes(3, 1, 2, 0, 1, 0)));
             // A piece without cells.
-            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Missing", "none", StickerTexture.Matte,
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Missing", "none",
                 CellBytes(2, 1, 3, 0, 1)));
             // An owner beyond the piece count.
-            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Range", "none", StickerTexture.Matte,
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Range", "none",
                 CellBytes(2, 1, 1, 0, 1)));
             // Too few cells for the size.
-            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Short", "none", StickerTexture.Matte,
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Short", "none",
                 CellBytes(2, 2, 1, 0, 0)));
             // Not a cell grid.
-            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Garbage", "none", StickerTexture.Matte,
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Garbage", "none",
                 new byte[20]));
         }
 
@@ -90,13 +92,14 @@ namespace StickerGame.Tests
         public void AnchorsAreInnerPiecesAndStartCorrect()
         {
             Session session = TestLevels.Room();
-            for (int w = 0; w < session.Walls.Count; w++)
+            for (int s = 0; s < session.Sections.Count; s++)
             {
-                int total = session.PieceCount(w);
+                int total = session.SectionPieceCount(s);
                 int expected = System.Math.Max(1, (total * 50 + 500) / 1000);
-                var anchors = session.Groups.Where(g => g.HomeWall == w && g.State == GroupState.Correct).ToList();
+                var anchors = session.Groups.Where(g => g.State == GroupState.Correct &&
+                                                        session.Pieces[g.Pieces[0]].Section == s).ToList();
                 Assert.AreEqual(expected, anchors.Count);
-                Assert.AreEqual(expected, session.CorrectCount(w));
+                Assert.AreEqual(expected, session.CorrectCount(s));
                 foreach (Group anchor in anchors)
                     Assert.IsFalse(session.Pieces[anchor.Pieces[0]].IsEdge);
             }
@@ -350,41 +353,125 @@ namespace StickerGame.Tests
         public void FinishingEveryPieceCompletesSectionsAndTheGame()
         {
             Session session = TestLevels.Room();
-            for (int w = 0; w < session.Walls.Count; w++)
+            for (int s = 0; s < session.Sections.Count; s++)
             {
-                foreach (Piece piece in session.Pieces.Where(p => p.HomeWall == w).ToList())
+                foreach (Piece piece in session.Pieces.Where(p => p.Section == s).ToList())
                 {
                     if (session.GroupOfPiece(piece.Id).State == GroupState.Correct)
                         continue;
+                    Assert.IsFalse(session.IsSectionComplete(s));
                     TestLevels.Hold(session, piece, rotation: 0);
-                    Assert.IsTrue(session.Place(w, session.CenterMm(piece.Centroid), 1000), $"piece {piece.Id}");
+                    Assert.IsTrue(session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000), $"piece {piece.Id}");
                 }
-                Assert.IsTrue(session.IsSectionComplete(w));
-                Assert.That(session.DrainEvents().Count(e => e.Kind == GameEventKind.SectionCompleted && e.Wall == w),
-                    Is.EqualTo(1));
+                Assert.IsTrue(session.IsSectionComplete(s));
+                List<GameEvent> events = session.DrainEvents();
+                CollectionAssert.AreEqual(new[] { s }, events.Where(e => e.Kind == GameEventKind.SectionCompleted).Select(e => e.Section));
+                Assert.AreEqual(s == session.Sections.Count - 1, events.Any(e => e.Kind == GameEventKind.AllCompleted));
             }
             Assert.IsTrue(session.IsComplete);
+        }
+
+        [Test]
+        public void PiecesBelongToTheSectionTheirCentroidIsIn()
+        {
+            Session session = TestLevels.Room();
+            int[] stripStart = { 0, session.Walls[0].Width };
+            foreach (Piece piece in session.Pieces)
+            {
+                int column = stripStart[piece.HomeWall] + piece.Centroid.X;
+                int expected = session.Sections.Count - 1;
+                while (session.Sections[expected].Start > column)
+                    expected--;
+                Assert.AreEqual(expected, piece.Section, $"piece {piece.Id}");
+            }
+            // "Centre right" runs around the corner.
+            Assert.That(session.Pieces.Where(p => p.Section == 2).Select(p => p.HomeWall).Distinct().Count(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public void AGroupSpanningTwoSectionsCompletesBoth()
+        {
+            Session session = TestLevels.Room();
+            WallSpec parking = session.Walls[1];
+            int firstOnB = session.Pieces.First(p => p.HomeWall == 1).Id;
+            // Loose neighbors on wall A, one in "Left" and one in "Centre left", and a shift that parks them on wall B
+            // over "Right" (whose spots stay free).
+            Piece a = null, b = null;
+            Int2 shift = default;
+            foreach (Piece first in TestLevels.LoosePieces(session, 0).Where(p => p.Section == 0))
+            foreach (int id in first.Neighbors)
+            {
+                Piece second = session.Pieces[id];
+                if (a != null || second.Section != 1 || session.GroupOfPiece(id).State != GroupState.Loose)
+                    continue;
+                for (int dy = -10; dy <= 10 && a == null; dy++)
+                for (int dx = 0; dx <= 49 && a == null; dx++)
+                {
+                    var s = new Int2(dx, dy);
+                    if (first.Cells.Concat(second.Cells).All(c =>
+                            parking.IsMural(c + s) &&
+                            session.Pieces[firstOnB + parking.OwnerAt(c.X + s.X, c.Y + s.Y)].Section == 3 &&
+                            session.PieceAt(1, session.CenterMm(c + s)) < 0))
+                        (a, b, shift) = (first, second, s);
+                }
+            }
+            Assert.IsNotNull(a, "no neighbor pair across the section border with a free shift");
+
+            TestLevels.Hold(session, a, rotation: 0);
+            Assert.IsTrue(session.Place(1, session.CenterMm(a.Centroid + shift), 1000));
+            TestLevels.Hold(session, b, rotation: 0);
+            Assert.AreEqual(PlacementKind.Join, session.PreviewPlacement(1, session.CenterMm(b.Centroid + shift), 1000).Kind);
+            Assert.IsTrue(session.Place(1, session.CenterMm(b.Centroid + shift), 1000));
+            Group pair = session.GroupOfPiece(a.Id);
+
+            // Everything else in both sections goes in first.
+            foreach (Piece piece in session.Pieces.Where(p => p.Section <= 1 && p.Id != a.Id && p.Id != b.Id).ToList())
+            {
+                if (session.GroupOfPiece(piece.Id).State == GroupState.Correct)
+                    continue;
+                TestLevels.Hold(session, piece, rotation: 0);
+                Assert.IsTrue(session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000), $"piece {piece.Id}");
+            }
+            Assert.IsFalse(session.IsSectionComplete(0));
+            Assert.IsFalse(session.IsSectionComplete(1));
+            session.DrainEvents();
+
+            Assert.IsTrue(session.Peel(pair.Id));
+            Assert.IsTrue(session.Place(0, session.CenterMm(pair.Centroid), 1000));
+            CollectionAssert.AreEqual(new[] { 0, 1 }, session.DrainEvents()
+                .Where(e => e.Kind == GameEventKind.SectionCompleted).Select(e => e.Section));
         }
     }
 
     static class TestLevels
     {
-        /// <summary>A small two-wall room cut into Voronoi pieces about 200 mm across; wall A has a window hole.</summary>
+        /// <summary>
+        /// A small two-wall room cut into Voronoi pieces about 200 mm across; wall A has a window hole. Four sections:
+        /// "Left" and "Centre left" on wall A, "Centre right" around the corner, "Right" on wall B.
+        /// </summary>
         public static Session Room(GameConfig config = null)
         {
-            var walls = new[]
-            {
-                VoronoiWall("A", StickerTexture.Matte, 60, 40, 10, 1, hole: (25, 15, 12, 12)),
-                VoronoiWall("B", StickerTexture.Glossy, 50, 40, 10, 2)
-            };
-            return Session.Create(config ?? new GameConfig(), walls, 1234, 99, new[] { 3, 1 });
+            var level = new Level(
+                new[]
+                {
+                    VoronoiWall("A", 60, 40, 10, 1, hole: (45, 14, 10, 12)),
+                    VoronoiWall("B", 50, 40, 10, 2)
+                },
+                new[]
+                {
+                    new Section("Left", StickerTexture.Matte, 0),
+                    new Section("Centre left", StickerTexture.Glossy, 25),
+                    new Section("Centre right", StickerTexture.Holographic, 45),
+                    new Section("Right", StickerTexture.Matte, 80)
+                });
+            return Session.Create(config ?? new GameConfig(), level, 1234, 99, new[] { 3, 1 });
         }
 
         /// <summary>
         /// Cells go to the nearest of jittered grid seeds (ties: the lower seed); each connected part becomes a piece.
         /// Cells in the hole aren't mural.
         /// </summary>
-        public static WallSpec VoronoiWall(string name, StickerTexture texture, int width, int height, int side,
+        public static WallSpec VoronoiWall(string name, int width, int height, int side,
             ulong seed, (int X, int Y, int Width, int Height)? hole = null)
         {
             var rng = new Pcg32(seed, 3);
@@ -426,7 +513,7 @@ namespace StickerGame.Tests
                 }
                 pieces++;
             }
-            return new WallSpec(name, "none", texture, width, height, owner, pieces);
+            return new WallSpec(name, "none", width, height, owner, pieces);
         }
 
         public static IEnumerable<Piece> LoosePieces(Session session, int wall) =>

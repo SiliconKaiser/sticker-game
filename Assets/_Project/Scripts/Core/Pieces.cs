@@ -9,6 +9,8 @@ namespace StickerGame.Core
         public readonly int HomeWall;
         /// <summary>Its owner number in the home wall's cell grid (and label map).</summary>
         public readonly int IndexInWall;
+        /// <summary>The level section it belongs to.</summary>
+        public readonly int Section;
         public readonly Int2[] Cells;
         public readonly Int2 Centroid;
         public readonly Int2 Min;
@@ -18,11 +20,12 @@ namespace StickerGame.Core
         /// <summary>Ids of the pieces that share a cell edge with this one in the finished mural.</summary>
         public readonly int[] Neighbors;
 
-        public Piece(int id, int homeWall, int indexInWall, Int2[] cells, bool isEdge, int[] neighbors)
+        public Piece(int id, int homeWall, int indexInWall, int section, Int2[] cells, bool isEdge, int[] neighbors)
         {
             Id = id;
             HomeWall = homeWall;
             IndexInWall = indexInWall;
+            Section = section;
             Cells = cells;
             IsEdge = isEdge;
             Neighbors = neighbors;

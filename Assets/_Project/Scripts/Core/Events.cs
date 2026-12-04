@@ -25,16 +25,20 @@ namespace StickerGame.Core
         /// <summary>For Joined: the groups that were merged into Group (they no longer exist).</summary>
         public readonly int[] Merged;
         public readonly int Wall;
+        /// <summary>For SectionCompleted: the section.</summary>
+        public readonly int Section;
 
-        public GameEvent(GameEventKind kind, int group = -1, int wall = -1, int[] merged = null)
+        public GameEvent(GameEventKind kind, int group = -1, int wall = -1, int[] merged = null, int section = -1)
         {
             Kind = kind;
             Group = group;
             Wall = wall;
+            Section = section;
             Merged = merged ?? Array.Empty<int>();
         }
 
-        public override string ToString() => $"{Kind} group={Group} wall={Wall} merged=[{string.Join(",", Merged)}]";
+        public override string ToString() =>
+            $"{Kind} group={Group} wall={Wall} section={Section} merged=[{string.Join(",", Merged)}]";
     }
 
     /// <summary>Where a loose group starts: a surface index (as given to Session.Create), a spot on it and a yaw.</summary>

@@ -54,6 +54,8 @@ namespace StickerGame.Game
         PlayerRig _player;
         Ghost _ghost;
         GlowEffects _glow;
+        ParticleSystem _sparkles;
+        MuralArt[] _murals;
         Controls _controls;
         float _cell;
         bool _ready;
@@ -82,6 +84,8 @@ namespace StickerGame.Game
             if (scenario != null)
             {
                 _scripted = true;
+                Time.captureDeltaTime = 1f / 30f; // screenshot frame numbers map to game time
+
                 Scenarios.Run(scenario, this);
             }
         }
@@ -95,26 +99,27 @@ namespace StickerGame.Game
             float started = Time.realtimeSinceStartup;
             _config = new GameConfig();
             _cell = _config.CellMm / 1000f;
-            WallSpec[] walls = Levels.MuralRoom(art =>
+            Level level = Levels.MuralRoom(art =>
             {
                 var cells = Resources.Load<TextAsset>(art + "-cells");
                 if (cells == null)
                     throw new InvalidOperationException($"Missing Resources/{art}-cells.bytes.");
                 return cells.bytes;
             });
-            MuralArt[] murals = walls.Select(w => new MuralArt(w)).ToArray();
+            WallSpec[] walls = level.Walls;
+            _murals = walls.Select(w => new MuralArt(w)).ToArray();
 
             _room = Room.Build(walls, _cell);
             _player = PlayerRig.Create(_room.PlayerStart, _room.PlayerStartYaw);
             string seedArgument = Argument("-seed");
             ulong scatterSeed = seedArgument != null ? ulong.Parse(seedArgument) : (ulong)DateTime.Now.Ticks;
-            _session = Session.Create(_config, walls, LevelSeed, scatterSeed,
+            _session = Session.Create(_config, level, LevelSeed, scatterSeed,
                 _room.ScatterAreas.Select(a => a.WeightCm2).ToArray());
             float loaded = Time.realtimeSinceStartup;
 
             var art = new PieceArt[_session.Pieces.Count];
             foreach (Piece piece in _session.Pieces)
-                art[piece.Id] = PieceArt.Build(piece, murals[piece.HomeWall], _cell);
+                art[piece.Id] = PieceArt.Build(piece, _murals[piece.HomeWall], _cell);
 
             _views = new StickerViews(_session, _room, art, _cell, _player.Controller);
             foreach (Group group in _session.Groups.Where(g => g.State == GroupState.Correct).ToList())
@@ -123,6 +128,7 @@ namespace StickerGame.Game
 
             _ghost = new Ghost();
             _glow = gameObject.AddComponent<GlowEffects>();
+            _sparkles = Sparkles.Create();
             _controls = new Controls();
             _session.DrainEvents();
             Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; loaded in {loaded - started:F2} s, " +
@@ -450,8 +456,8 @@ namespace StickerGame.Game
                             _glow.Add(piece.Material, 0f, 0.6f, 0.9f);
                         break;
                     case GameEventKind.SectionCompleted:
-                        CelebrateSection(e.Wall);
-                        Toast($"{_session.Walls[e.Wall].Name} is complete!");
+                        CelebrateSection(e.Section);
+                        Toast($"{_session.Sections[e.Section].Name} is complete!");
                         break;
                     case GameEventKind.AllCompleted:
                         Toast("The whole room is tidy. Well done!");
@@ -460,18 +466,19 @@ namespace StickerGame.Game
             }
         }
 
-        /// <summary>A ripple of light across the finished wall, from its middle outward, twice.</summary>
-        void CelebrateSection(int wall)
+        /// <summary>
+        /// The finished section sweeps into one seamless picture with sparkles (SectionReveal); then the pieces under
+        /// it are hidden and it glows once.
+        /// </summary>
+        void CelebrateSection(int section)
         {
-            WallSpec spec = _session.Walls[wall];
-            var middle = new Vector2(spec.Width / 2f, spec.Height / 2f);
-            foreach (Piece piece in _session.Pieces.Where(p => p.HomeWall == wall))
+            SectionReveal.Begin(section, _session, _murals, _room, _cell, _sparkles, materials =>
             {
-                float distance = Vector2.Distance(new Vector2(piece.Centroid.X, piece.Centroid.Y), middle) * _cell;
-                Material material = _views.Piece(piece.Id).Material;
-                _glow.Add(material, 0.2f + distance * 0.5f, 0.7f, 1.1f);
-                _glow.Add(material, 1.6f + distance * 0.5f, 0.7f, 0.6f);
-            }
+                foreach (Piece piece in _session.Pieces.Where(p => p.Section == section))
+                    _views.Piece(piece.Id).Renderer.enabled = false;
+                foreach (Material material in materials)
+                    _glow.Add(material, 0f, 1.4f, 0.45f);
+            });
         }
 
         void Toast(string text) => _toasts.Add((text, Time.time + 5f));
@@ -614,14 +621,14 @@ namespace StickerGame.Game
         void DrawProgress(float scale)
         {
             float y = 10 * scale;
-            for (int w = 0; w < _session.Walls.Count; w++)
+            for (int s = 0; s < _session.Sections.Count; s++)
             {
-                WallSpec wall = _session.Walls[w];
-                string done = _session.IsSectionComplete(w) ? "  done!" : "";
-                Shadowed(new Rect(12 * scale, y, 520 * scale, 24 * scale),
-                    $"{wall.Name} ({wall.Texture.ToString().ToLowerInvariant()}): {_session.CorrectCount(w)} / {_session.PieceCount(w)}{done}",
-                    _label);
-                y += 24 * scale;
+                Section section = _session.Sections[s];
+                string done = _session.IsSectionComplete(s) ? "  done!" : "";
+                Shadowed(new Rect(12 * scale, y, 520 * scale, 20 * scale),
+                    $"{section.Name} ({section.Texture.ToString().ToLowerInvariant()}): {_session.CorrectCount(s)} / {_session.SectionPieceCount(s)}{done}",
+                    _small);
+                y += 20 * scale;
             }
             if (_showHelp)
             {
@@ -886,15 +893,18 @@ namespace StickerGame.Game
             static void Complete(GameController game)
             {
                 Session session = game._session;
-                foreach (Piece piece in session.Pieces.Where(p => p.HomeWall == 3).ToList())
+                // The desert market, on the north wall: watch it sweep into one picture.
+                const int section = 6;
+                foreach (Piece piece in session.Pieces.Where(p => p.Section == section).ToList())
                 {
                     if (session.GroupOfPiece(piece.Id).State != GroupState.Loose)
                         continue;
                     Hold(game, piece, rotation: 0);
-                    session.Place(3, session.CenterMm(piece.Centroid), 1000);
+                    session.Place(piece.HomeWall, session.CenterMm(piece.Centroid), 1000);
                     game.ProcessEvents();
                 }
-                game._player.SetPose(new Vector3(2.4f, 0f, 2.5f), 90f, -5f);
+                List<Piece> market = session.Pieces.Where(p => p.Section == section).ToList();
+                Face(game, 2, new Vector2((market.Min(p => p.Min.X) + market.Max(p => p.Max.X)) / 2f, 30f), 2.3f);
             }
         }
 

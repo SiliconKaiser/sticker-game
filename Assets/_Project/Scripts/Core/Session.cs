@@ -73,7 +73,9 @@ namespace StickerGame.Core
         }
 
         readonly GameConfig _config;
+        readonly Level _level;
         readonly WallSpec[] _walls;
+        readonly int[] _sectionPieceCount;
         readonly List<StuckCell>[][] _cover; // per wall cell: the stuck cells that cover part of it (null = none)
         readonly int[] _correctCount;
         readonly Piece[] _pieces;
@@ -85,29 +87,38 @@ namespace StickerGame.Core
 
         public GameConfig Config => _config;
         public IReadOnlyList<WallSpec> Walls => _walls;
+        public IReadOnlyList<Section> Sections => _level.Sections;
         public IReadOnlyList<Piece> Pieces => _pieces;
         public IReadOnlyList<int> Hand => _hand;
         public int SelectedSlot { get; private set; } = -1;
         public IReadOnlyList<ScatterSpot> Scatter => _scatter;
         public bool IsComplete { get; private set; }
 
-        Session(GameConfig config, WallSpec[] walls, Pcg32 levelRng, Pcg32 scatterRng,
+        Session(GameConfig config, Level level, Pcg32 levelRng, Pcg32 scatterRng,
             int[] surfaceWeights)
         {
             if (config.CellMm <= 0 || config.CellMm % 2 != 0)
                 throw new ArgumentException($"CellMm must be positive and even (cell centres are whole mm), not {config.CellMm}.");
             _config = config;
-            _walls = walls;
+            _level = level;
+            _walls = level.Walls;
+            WallSpec[] walls = _walls;
             _cover = new List<StuckCell>[walls.Length][];
-            _correctCount = new int[walls.Length];
+            _correctCount = new int[level.Sections.Length];
+            _sectionPieceCount = new int[level.Sections.Length];
 
             var pieces = new List<Piece>();
             for (int w = 0; w < walls.Length; w++)
             {
                 _cover[w] = new List<StuckCell>[walls[w].CellCount];
-                pieces.AddRange(BuildPieces(w, walls[w], pieces.Count));
+                pieces.AddRange(BuildPieces(level, w, pieces.Count));
             }
             _pieces = pieces.ToArray();
+            foreach (Piece piece in _pieces)
+                _sectionPieceCount[piece.Section]++;
+            for (int s = 0; s < _sectionPieceCount.Length; s++)
+                if (_sectionPieceCount[s] == 0)
+                    throw new ArgumentException($"Section {level.Sections[s].Name} has no pieces.");
             _groups = new Group[_pieces.Length];
             _groupOfPiece = new int[_pieces.Length];
             foreach (Piece piece in _pieces)
@@ -118,29 +129,28 @@ namespace StickerGame.Core
                 _groupOfPiece[piece.Id] = piece.Id;
             }
 
-            for (int w = 0; w < walls.Length; w++)
-                foreach (int anchor in ChooseAnchors(w, levelRng))
+            for (int s = 0; s < level.Sections.Length; s++)
+                foreach (int anchor in ChooseAnchors(s, levelRng))
                     StickCorrect(_groups[anchor]);
 
             _scatter = ScatterLoose(scatterRng, surfaceWeights);
         }
 
-        /// <param name="walls">The walls, already cut into pieces.</param>
+        /// <param name="level">The walls, already cut into pieces, and their sections.</param>
         /// <param name="levelSeed">Seeds the anchors.</param>
         /// <param name="scatterSeed">Seeds where the loose pieces start and their rotations.</param>
         /// <param name="surfaceWeights">Relative size of each surface the pieces are scattered over.</param>
-        public static Session Create(GameConfig config, WallSpec[] walls, ulong levelSeed, ulong scatterSeed,
+        public static Session Create(GameConfig config, Level level, ulong levelSeed, ulong scatterSeed,
             int[] surfaceWeights)
         {
-            if (walls.Length == 0)
-                throw new ArgumentException("At least one wall is required.");
             if (surfaceWeights.Length == 0)
                 throw new ArgumentException("At least one scatter surface is required.");
-            return new Session(config, walls, new Pcg32(levelSeed, 1), new Pcg32(scatterSeed, 2), surfaceWeights);
+            return new Session(config, level, new Pcg32(levelSeed, 1), new Pcg32(scatterSeed, 2), surfaceWeights);
         }
 
-        static IEnumerable<Piece> BuildPieces(int wallIndex, WallSpec wall, int firstId)
+        static IEnumerable<Piece> BuildPieces(Level level, int wallIndex, int firstId)
         {
+            WallSpec wall = level.Walls[wallIndex];
             var cells = new List<Int2>[wall.PieceCount];
             var neighbors = new SortedSet<int>[wall.PieceCount];
             var edge = new bool[wall.PieceCount];
@@ -170,18 +180,22 @@ namespace StickerGame.Core
             {
                 var ids = new int[neighbors[p].Count];
                 neighbors[p].CopyTo(ids);
-                yield return new Piece(firstId + p, wallIndex, p, cells[p].ToArray(), edge[p], ids);
+                int section = level.SectionAt(level.StripStart(wallIndex) + Int2.Centroid(cells[p]).X);
+                yield return new Piece(firstId + p, wallIndex, p, section, cells[p].ToArray(), edge[p], ids);
             }
         }
 
-        /// <summary>About AnchorPermille of the wall's pieces, never on an edge, spread by farthest-point sampling.</summary>
-        List<int> ChooseAnchors(int wall, Pcg32 rng)
+        /// <summary>
+        /// About AnchorPermille of the section's pieces (at least one), never on an edge, spread by farthest-point
+        /// sampling along the strip.
+        /// </summary>
+        List<int> ChooseAnchors(int section, Pcg32 rng)
         {
             var candidates = new List<Piece>();
             int total = 0;
             foreach (Piece piece in _pieces)
             {
-                if (piece.HomeWall != wall)
+                if (piece.Section != section)
                     continue;
                 total++;
                 if (!piece.IsEdge)
@@ -190,7 +204,7 @@ namespace StickerGame.Core
             int count = Math.Max(1, (total * _config.AnchorPermille + 500) / 1000);
             if (candidates.Count < count)
                 throw new InvalidOperationException(
-                    $"{_walls[wall].Name}: only {candidates.Count} inner pieces for {count} anchors.");
+                    $"{_level.Sections[section].Name}: only {candidates.Count} inner pieces for {count} anchors.");
 
             var chosen = new List<int> { candidates[rng.Range(0, candidates.Count)].Id };
             while (chosen.Count < count)
@@ -201,7 +215,7 @@ namespace StickerGame.Core
                 {
                     long nearest = long.MaxValue;
                     foreach (int id in chosen)
-                        nearest = Math.Min(nearest, candidate.Centroid.DistanceSquared(_pieces[id].Centroid));
+                        nearest = Math.Min(nearest, StripCentroid(candidate).DistanceSquared(StripCentroid(_pieces[id])));
                     if (nearest > bestDistance)
                     {
                         bestDistance = nearest;
@@ -212,6 +226,9 @@ namespace StickerGame.Core
             }
             return chosen;
         }
+
+        Int2 StripCentroid(Piece piece) =>
+            new Int2(_level.StripStart(piece.HomeWall) + piece.Centroid.X, piece.Centroid.Y);
 
         ScatterSpot[] ScatterLoose(Pcg32 rng, int[] surfaceWeights)
         {
@@ -281,9 +298,10 @@ namespace StickerGame.Core
         /// <summary>Where a mural cell's centre goes on the wall (wall mm) for a pose.</summary>
         public Int2 PosedCenter(Int2 cell, int rotation, Int2 offsetMm) => Int2.Rotate(CenterMm(cell), rotation) + offsetMm;
 
-        public int CorrectCount(int wall) => _correctCount[wall];
-        public int PieceCount(int wall) => _walls[wall].PieceCount;
-        public bool IsSectionComplete(int wall) => _correctCount[wall] == _walls[wall].PieceCount;
+        /// <summary>Pieces of a section in their own spot.</summary>
+        public int CorrectCount(int section) => _correctCount[section];
+        public int SectionPieceCount(int section) => _sectionPieceCount[section];
+        public bool IsSectionComplete(int section) => _correctCount[section] == _sectionPieceCount[section];
         public bool HandFull => _hand.Count >= _config.HandCapacity;
         public int SelectedGroup => SelectedSlot >= 0 ? _hand[SelectedSlot] : -1;
 
@@ -462,14 +480,17 @@ namespace StickerGame.Core
                     held.Rotation = 0;
                     StickCorrect(held);
                     _events.Add(new GameEvent(GameEventKind.PlacedCorrect, held.Id, wall));
-                    if (IsSectionComplete(wall))
+                    // A group can span sections; each one it fills up completes now (it just gained pieces).
+                    var touched = new SortedSet<int>();
+                    foreach (int id in held.Pieces)
+                        touched.Add(_pieces[id].Section);
+                    foreach (int section in touched)
+                        if (IsSectionComplete(section))
+                            _events.Add(new GameEvent(GameEventKind.SectionCompleted, -1, wall, section: section));
+                    if (AllSectionsComplete())
                     {
-                        _events.Add(new GameEvent(GameEventKind.SectionCompleted, -1, wall));
-                        if (AllSectionsComplete())
-                        {
-                            IsComplete = true;
-                            _events.Add(new GameEvent(GameEventKind.AllCompleted));
-                        }
+                        IsComplete = true;
+                        _events.Add(new GameEvent(GameEventKind.AllCompleted));
                     }
                     break;
 
@@ -497,8 +518,8 @@ namespace StickerGame.Core
 
         bool AllSectionsComplete()
         {
-            for (int w = 0; w < _walls.Length; w++)
-                if (!IsSectionComplete(w))
+            for (int s = 0; s < _correctCount.Length; s++)
+                if (!IsSectionComplete(s))
                     return false;
             return true;
         }
@@ -510,7 +531,8 @@ namespace StickerGame.Core
             group.Rotation = 0;
             group.Offset = Int2.Zero;
             SetCover(group, group.Wall, 0, Int2.Zero, stuck: true);
-            _correctCount[group.Wall] += group.Pieces.Count;
+            foreach (int id in group.Pieces)
+                _correctCount[_pieces[id].Section]++;
         }
 
         void StickMisplaced(Group group, int wall, int rotation, Int2 offset)
