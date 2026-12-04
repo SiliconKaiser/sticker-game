@@ -16,14 +16,32 @@ ice-cream van), of varied size.
    outline are closed by the tiny regions' own borders. Rules: tiny regions merge first, nothing grows past 3× the
    average, very elongated and barely-touching merges are discouraged, bigger pieces resist growing a little. Stops at
    `--pieces` (400).
+
+   v3 rules: nothing grows past **1.8×** the average and regions under **0.4×** merge first (`--max-size`,
+   `--min-size`); a merge that would leave a neighbour completely surrounded by one piece is skipped; at the end any
+   piece still under 0.3× merges away and any piece inside another joins it.
 4. **Relax the cuts:** every piece shrinks to its core (3 cm in from its edge) and all cores regrow at once by
    cheapest path (crossing a contour is expensive). Cuts on contours snap back; cuts through flat areas become smooth
    curves halfway between pieces instead of staircases.
 5. **Light cleanup:** smoothing, detached bits go to a neighbour, parts narrower than 1.5 cm (relaxed) are removed.
 
-On mural v1 (about 25 s): 400 pieces, mean 637 cm² (~25 cm square), from 79 to 1,950 cm² (65% variation), 72% of the
-cut length on contours, aspect ratio mean 1.78 (124 pieces over 2:1, many of them long objects like the train).
-Weakest where the art has no clear objects (the coral reef): pieces there are arbitrary blobs.
+On mural v1 (about 25 s), v3: 398 pieces, mean 640 cm² (~25 cm square), from 212 to 1,306 cm² (~14–36 cm across;
+41% variation), 69% of the cut length on contours, aspect ratio mean 1.74, no piece inside another. (v2 had 79 to
+1,950 cm² and a few enclosed pieces.) Weakest where the art has no clear objects (the coral reef): pieces there are
+arbitrary blobs.
+
+## Into the game (`export.py`)
+
+1. Scale the strip to 10 px per 20 mm cell (600 px tall for 1.2 m): `local/mural/mural-v1-game.png`, 10,620 px.
+2. Cut it with the wall corners as barriers:
+   `tools/cutter/regions.py local/mural/mural-v1-game.png --out-dir local/cutter/v3-game --walls 2620,5070,8170`
+3. Export: `tools/cutter/export.py local/mural/mural-v1-game.png local/cutter/v3-game/labels.png --walls south:262
+   west:245 north:310 east:245`, then `scripts/editor.sh compile`.
+
+Per wall it writes `Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG, piece per pixel; the game cuts
+each sticker's texture along it) and `-cells.bytes` (owner per cell, for the core's rules). Crumbs the cutter leaves
+at a corner are folded into a neighbour; a cell goes to the piece owning most of its pixels, and stray cells are moved
+so every piece stays connected. The room's size follows from the wall widths (`Room`).
 
 ## Edge-aware Voronoi (`cut.py`)
 
@@ -60,6 +78,4 @@ Too convex and too even in size; superseded by `regions.py`.
 
 ## Not done yet
 
-- **Into the game:** the game's pieces are sets of 20 mm cells, which would lose these outlines' detail. The
-  label map (`labels.png`) should drive each piece's visual mask directly, with cells only for coarse occupancy.
 - Pieces don't avoid cutting through faces; cutting through objects is wanted, faces might be an exception.

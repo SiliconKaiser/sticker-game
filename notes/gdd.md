@@ -15,7 +15,7 @@ No failure, no timer, no score, no pressure.
 ## Pieces
 
 - **Shape:** simple sticker cut-outs (like "sticker by letter" books), not jigsaw knobs. Ideally cuts follow
-  boundaries in the image; for now cuts are random (see [Cutting](#cutting)).
+  boundaries in the image (see [Cutting](#cutting)).
 - **Rotation:** a piece's correct orientation is one of **4 steps (90°)**. Scattered pieces get a random step.
 - **No rotational look-alikes:** a piece must never look the same in two different rotations (e.g. a single-color
   square). A square cut is acceptable only if its art breaks the symmetry. Square pieces aren't expected anyway.
@@ -92,13 +92,12 @@ to snapping onto a misplaced group (below).
 
 ## Cutting
 
-Vertical slice: **Voronoi cutting** of each image.
+Cuts are made **offline** by `tools/cutter/regions.py` (contour-first, see `notes/cutter.md`) and committed: per wall
+an image, a label map (exact piece outlines) and a cell grid (which piece owns each 20 mm cell, for the rules).
 
-- Piece areas even, within **±30%** of the mean.
-- Aspect ratio controlled: no skinny/tall pieces (threshold tuned in the slice).
-- Reject cells that look alike under a 90° rotation; move their seed and recompute.
-
-Later: cuts that follow contours in the image, done by an offline tool whose output (shapes + data) is committed.
+- Pieces follow the strongest outlines, often whole objects; ~400 pieces for the 21 m strip.
+- Sizes vary, but within about **0.3–1.8×** the mean area (~14–36 cm across).
+- No piece lies completely inside another.
 
 ## Art
 
@@ -109,12 +108,13 @@ Undecided; Fabian is investigating tools.
 
 Goal: prove the core loop and get real numbers for pacing.
 
-- **One children's room**: gray walls, everything else colorful. Window, shelf, desk, and a bed against a wall.
-- **3 images in different art styles, one per wall**, hard edges at the corners, no blending.
-- About **100–150 pieces** in total, Voronoi-cut as above, ~5% anchors.
-- Pieces scattered on the **floor and surfaces** (shelves, desk) only.
-- Textures: one per image (matte, glossy, holographic), with lighting good enough to read them (a real lamp,
-  reflections).
+- **One children's room**, 6.3 × 5.0 m: gray walls, everything else colorful. A low bed, a low toy bench, a play
+  table in the room, a window above the band.
+- **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.4–1.6 m, running around all four walls from the door and
+  continuing around the corners; no piece crosses a corner.
+- About **400 pieces** in total, cut as above, ~5% anchors.
+- Pieces scattered on the **floor and surfaces** (bed, bench, table) only.
+- Textures: one per wall (matte, glossy, holographic), with lighting good enough to read them.
 - Full verb set and controls above, group snapping, red blocked hint, curled misplaced edges, section-complete
   animation (one section per image).
 - **No saving**; every session is a fresh scatter.
@@ -124,10 +124,12 @@ Goal: prove the core loop and get real numbers for pacing.
 
 - **Piece count / playtime.** Target ~4 h of play. 5,000 pieces was the first guess, but at real jigsaw pace
   (~1–2 pieces/min) 4 h is more like 300–600 pieces. Decide after the slice measures time per piece.
-- **What a section is** (presumably a theme region).
-- **Mural vs room shape:** does the image continue around corners, and can groups bend around a corner?
+- **What a section is.** For now one wall = one section; the strip's biomes don't line up with the walls.
+- **Rotational look-alikes and skinny pieces:** the offline cutter doesn't check for them yet (the old in-game
+  Voronoi cutter did).
+- **Groups around corners:** the image continues around corners, but a group can't bend around one.
 - **Art pipeline** with control over region shapes.
-- Exact group circumscribed-circle threshold and aspect-ratio limit for cuts.
+- Exact group circumscribed-circle threshold.
 
 ## Ideas for later
 

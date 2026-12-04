@@ -7,7 +7,8 @@ namespace StickerGame.Core
     {
         public readonly int Id;
         public readonly int HomeWall;
-        public readonly Int2 Seed;
+        /// <summary>Its owner number in the home wall's cell grid (and label map).</summary>
+        public readonly int IndexInWall;
         public readonly Int2[] Cells;
         public readonly Int2 Centroid;
         public readonly Int2 Min;
@@ -17,15 +18,15 @@ namespace StickerGame.Core
         /// <summary>Ids of the pieces that share a cell edge with this one in the finished mural.</summary>
         public readonly int[] Neighbors;
 
-        public Piece(int id, int homeWall, Int2 seed, Int2[] cells, bool isEdge, int[] neighbors)
+        public Piece(int id, int homeWall, int indexInWall, Int2[] cells, bool isEdge, int[] neighbors)
         {
             Id = id;
             HomeWall = homeWall;
-            Seed = seed;
+            IndexInWall = indexInWall;
             Cells = cells;
             IsEdge = isEdge;
             Neighbors = neighbors;
-            Centroid = MuralCutter.Centroid(cells);
+            Centroid = Int2.Centroid(cells);
             int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
             foreach (Int2 c in cells)
             {
@@ -79,8 +80,8 @@ namespace StickerGame.Core
         public IReadOnlyList<int> Pieces => _pieces;
         public int CellCount { get; private set; }
         /// <summary>Mean of all cells in mural coordinates, rounded to a cell.</summary>
-        public Int2 Centroid => new Int2(MuralCutter.RoundedDivide(_sumX, CellCount),
-            MuralCutter.RoundedDivide(_sumY, CellCount));
+        public Int2 Centroid => new Int2(Int2.RoundedDivide(_sumX, CellCount),
+            Int2.RoundedDivide(_sumY, CellCount));
 
         public void Add(Piece piece)
         {

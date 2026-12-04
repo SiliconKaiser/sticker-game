@@ -74,7 +74,6 @@ namespace StickerGame.Core
 
         readonly GameConfig _config;
         readonly WallSpec[] _walls;
-        readonly CutResult[] _cuts;
         readonly List<StuckCell>[][] _cover; // per wall cell: the stuck cells that cover part of it (null = none)
         readonly int[] _correctCount;
         readonly Piece[] _pieces;
@@ -86,21 +85,19 @@ namespace StickerGame.Core
 
         public GameConfig Config => _config;
         public IReadOnlyList<WallSpec> Walls => _walls;
-        public IReadOnlyList<CutResult> Cuts => _cuts;
         public IReadOnlyList<Piece> Pieces => _pieces;
         public IReadOnlyList<int> Hand => _hand;
         public int SelectedSlot { get; private set; } = -1;
         public IReadOnlyList<ScatterSpot> Scatter => _scatter;
         public bool IsComplete { get; private set; }
 
-        Session(GameConfig config, WallSpec[] walls, CutResult[] cuts, Pcg32 levelRng, Pcg32 scatterRng,
+        Session(GameConfig config, WallSpec[] walls, Pcg32 levelRng, Pcg32 scatterRng,
             int[] surfaceWeights)
         {
             if (config.CellMm <= 0 || config.CellMm % 2 != 0)
                 throw new ArgumentException($"CellMm must be positive and even (cell centres are whole mm), not {config.CellMm}.");
             _config = config;
             _walls = walls;
-            _cuts = cuts;
             _cover = new List<StuckCell>[walls.Length][];
             _correctCount = new int[walls.Length];
 
@@ -108,7 +105,7 @@ namespace StickerGame.Core
             for (int w = 0; w < walls.Length; w++)
             {
                 _cover[w] = new List<StuckCell>[walls[w].CellCount];
-                pieces.AddRange(BuildPieces(w, walls[w], cuts[w], pieces.Count));
+                pieces.AddRange(BuildPieces(w, walls[w], pieces.Count));
             }
             _pieces = pieces.ToArray();
             _groups = new Group[_pieces.Length];
@@ -128,30 +125,26 @@ namespace StickerGame.Core
             _scatter = ScatterLoose(scatterRng, surfaceWeights);
         }
 
-        /// <param name="cellColors">Per wall, 0xRRGGBB per cell (the image the wall shows).</param>
-        /// <param name="levelSeed">Seeds the cut and the anchors.</param>
+        /// <param name="walls">The walls, already cut into pieces.</param>
+        /// <param name="levelSeed">Seeds the anchors.</param>
         /// <param name="scatterSeed">Seeds where the loose pieces start and their rotations.</param>
         /// <param name="surfaceWeights">Relative size of each surface the pieces are scattered over.</param>
-        public static Session Create(GameConfig config, WallSpec[] walls, int[][] cellColors, ulong levelSeed,
-            ulong scatterSeed, int[] surfaceWeights)
+        public static Session Create(GameConfig config, WallSpec[] walls, ulong levelSeed, ulong scatterSeed,
+            int[] surfaceWeights)
         {
-            if (cellColors.Length != walls.Length)
-                throw new ArgumentException("One color array per wall is required.");
+            if (walls.Length == 0)
+                throw new ArgumentException("At least one wall is required.");
             if (surfaceWeights.Length == 0)
                 throw new ArgumentException("At least one scatter surface is required.");
-            var levelRng = new Pcg32(levelSeed, 1);
-            var cuts = new CutResult[walls.Length];
-            for (int w = 0; w < walls.Length; w++)
-                cuts[w] = MuralCutter.Cut(walls[w], cellColors[w], config, levelRng);
-            return new Session(config, walls, cuts, levelRng, new Pcg32(scatterSeed, 2), surfaceWeights);
+            return new Session(config, walls, new Pcg32(levelSeed, 1), new Pcg32(scatterSeed, 2), surfaceWeights);
         }
 
-        static IEnumerable<Piece> BuildPieces(int wallIndex, WallSpec wall, CutResult cut, int firstId)
+        static IEnumerable<Piece> BuildPieces(int wallIndex, WallSpec wall, int firstId)
         {
-            var cells = new List<Int2>[cut.PieceCount];
-            var neighbors = new SortedSet<int>[cut.PieceCount];
-            var edge = new bool[cut.PieceCount];
-            for (int p = 0; p < cut.PieceCount; p++)
+            var cells = new List<Int2>[wall.PieceCount];
+            var neighbors = new SortedSet<int>[wall.PieceCount];
+            var edge = new bool[wall.PieceCount];
+            for (int p = 0; p < wall.PieceCount; p++)
             {
                 cells[p] = new List<Int2>();
                 neighbors[p] = new SortedSet<int>();
@@ -159,25 +152,25 @@ namespace StickerGame.Core
             for (int y = 0; y < wall.Height; y++)
             for (int x = 0; x < wall.Width; x++)
             {
-                int owner = cut.OwnerAt(x, y);
+                int owner = wall.OwnerAt(x, y);
                 if (owner < 0)
                     continue;
                 var cell = new Int2(x, y);
                 cells[owner].Add(cell);
-                foreach (Int2 n in MuralCutter.Neighbors4(cell))
+                foreach (Int2 n in Int2.Neighbors4(cell))
                 {
-                    int other = cut.OwnerAt(n.X, n.Y);
+                    int other = wall.OwnerAt(n.X, n.Y);
                     if (other < 0)
                         edge[owner] = true;
                     else if (other != owner)
                         neighbors[owner].Add(firstId + other);
                 }
             }
-            for (int p = 0; p < cut.PieceCount; p++)
+            for (int p = 0; p < wall.PieceCount; p++)
             {
                 var ids = new int[neighbors[p].Count];
                 neighbors[p].CopyTo(ids);
-                yield return new Piece(firstId + p, wallIndex, cut.Seeds[p], cells[p].ToArray(), edge[p], ids);
+                yield return new Piece(firstId + p, wallIndex, p, cells[p].ToArray(), edge[p], ids);
             }
         }
 
@@ -289,8 +282,8 @@ namespace StickerGame.Core
         public Int2 PosedCenter(Int2 cell, int rotation, Int2 offsetMm) => Int2.Rotate(CenterMm(cell), rotation) + offsetMm;
 
         public int CorrectCount(int wall) => _correctCount[wall];
-        public int PieceCount(int wall) => _cuts[wall].PieceCount;
-        public bool IsSectionComplete(int wall) => _correctCount[wall] == _cuts[wall].PieceCount;
+        public int PieceCount(int wall) => _walls[wall].PieceCount;
+        public bool IsSectionComplete(int wall) => _correctCount[wall] == _walls[wall].PieceCount;
         public bool HandFull => _hand.Count >= _config.HandCapacity;
         public int SelectedGroup => SelectedSlot >= 0 ? _hand[SelectedSlot] : -1;
 

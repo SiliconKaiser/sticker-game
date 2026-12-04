@@ -45,13 +45,16 @@ names here):
 
 Names in use:
 
-- Core assembly `StickerGame.Core` (namespace `StickerGame.Core`): `Session` (state and rules), `MuralCutter` (power-diagram
-  cutting), `GameConfig`, `Levels` (wall specs), `Pcg32`. Pieces are made of 20 mm mural cells; positions on a wall
+- Core assembly `StickerGame.Core` (namespace `StickerGame.Core`): `Session` (state and rules), `WallSpec` (a wall's
+  precut cell grid), `GameConfig`, `Levels` (the mural room's walls), `Pcg32`. Pieces are made of 20 mm mural cells; positions on a wall
   are whole millimetres ("wall mm", `Session.CenterMm` / `PosedCenter`). Tests: `StickerGame.Tests.EditMode`.
 - Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
-  everything at runtime), `Room` (room geometry from the wall specs), `PieceArt`, `StickerViews`, `Ghost`, `PlayerRig`.
+  everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (sticker textures cut
+  along the label map), `StickerViews`, `Ghost`, `PlayerRig`.
 - Editor assembly `StickerGame.GameEditor`: `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**).
-- Mural images are JPEGs saved as `Assets/_Project/Resources/Murals/*.bytes` (read at runtime with `LoadImage`).
+- Murals are cut offline (`tools/cutter/regions.py`, then `tools/cutter/export.py`; see `notes/cutter.md`). Per wall,
+  `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map) and `-cells.bytes`
+  (the core's cell grid), read at runtime.
 - Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|join|inspect|hand|progress|complete|stick|bed|low> -seed N`.
 
 ## How this project is synced

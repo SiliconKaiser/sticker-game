@@ -95,27 +95,26 @@ namespace StickerGame.Game
             float started = Time.realtimeSinceStartup;
             _config = new GameConfig();
             _cell = _config.CellMm / 1000f;
-            WallSpec[] walls = Levels.ChildrensRoom();
-            MuralImage[] images = walls.Select(w => new MuralImage(w)).ToArray();
-            int[][] colors = walls.Select((w, i) => images[i].CellColors(w)).ToArray();
+            WallSpec[] walls = Levels.MuralRoom(art =>
+            {
+                var cells = Resources.Load<TextAsset>(art + "-cells");
+                if (cells == null)
+                    throw new InvalidOperationException($"Missing Resources/{art}-cells.bytes.");
+                return cells.bytes;
+            });
+            MuralArt[] murals = walls.Select(w => new MuralArt(w)).ToArray();
 
             _room = Room.Build(walls, _cell);
             _player = PlayerRig.Create(_room.PlayerStart, _room.PlayerStartYaw);
             string seedArgument = Argument("-seed");
             ulong scatterSeed = seedArgument != null ? ulong.Parse(seedArgument) : (ulong)DateTime.Now.Ticks;
-            _session = Session.Create(_config, walls, colors, LevelSeed, scatterSeed,
+            _session = Session.Create(_config, walls, LevelSeed, scatterSeed,
                 _room.ScatterAreas.Select(a => a.WeightCm2).ToArray());
-            float cut = Time.realtimeSinceStartup;
+            float loaded = Time.realtimeSinceStartup;
 
             var art = new PieceArt[_session.Pieces.Count];
-            var firstId = new int[walls.Length];
-            for (int w = 0; w < walls.Length; w++)
-                firstId[w] = _session.Pieces.First(p => p.HomeWall == w).Id;
             foreach (Piece piece in _session.Pieces)
-            {
-                int w = piece.HomeWall;
-                art[piece.Id] = PieceArt.Build(piece, piece.Id - firstId[w], _session.Cuts[w], firstId[w], images[w], _cell);
-            }
+                art[piece.Id] = PieceArt.Build(piece, murals[piece.HomeWall], _cell);
 
             _views = new StickerViews(_session, _room, art, _cell, _player.Controller);
             foreach (Group group in _session.Groups.Where(g => g.State == GroupState.Correct).ToList())
@@ -126,8 +125,8 @@ namespace StickerGame.Game
             _glow = gameObject.AddComponent<GlowEffects>();
             _controls = new Controls();
             _session.DrainEvents();
-            Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; cut in {cut - started:F2} s, " +
-                      $"art and views in {Time.realtimeSinceStartup - cut:F2} s; scatter seed {scatterSeed}.");
+            Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; loaded in {loaded - started:F2} s, " +
+                      $"art and views in {Time.realtimeSinceStartup - loaded:F2} s; scatter seed {scatterSeed}.");
         }
 
         /// <summary>
@@ -675,10 +674,10 @@ namespace StickerGame.Game
                     case "start":
                         break;
                     case "hint":
-                        AimHeldAtOwnSpot(game, wall: 0, offset: Vector2.zero);
+                        AimHeldAtOwnSpot(game, wall: 2, offset: Vector2.zero);
                         break;
                     case "near":
-                        AimHeldAtOwnSpot(game, wall: 1, offset: new Vector2(0.35f, 0.1f));
+                        AimHeldAtOwnSpot(game, wall: 3, offset: new Vector2(0.35f, 0.1f));
                         break;
                     case "blocked":
                         Blocked(game);
@@ -692,7 +691,7 @@ namespace StickerGame.Game
                     case "hand":
                         Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.8f)), rotation: 1);
                         Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
-                        game._player.SetPose(new Vector3(2.2f, 0f, 0.8f), 10f, 25f);
+                        game._player.SetPose(new Vector3(3.2f, 0f, 1.6f), 10f, 25f);
                         break;
                     case "progress":
                         Progress(game);
@@ -760,10 +759,10 @@ namespace StickerGame.Game
             static IEnumerator StickAfterCarrying(GameController game)
             {
                 Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
-                Face(game, 2, new Vector2(80f, 60f), 1.2f);
+                Face(game, 1, new Vector2(80f, 30f), 1.2f);
                 for (int i = 0; i < 30; i++)
                     yield return null;
-                Face(game, 1, new Vector2(30f, 80f), 1.0f);
+                Face(game, 3, new Vector2(30f, 35f), 1.0f);
                 yield return null;
                 yield return null;
                 if (!game._preview.CanPlace)
@@ -775,21 +774,21 @@ namespace StickerGame.Game
             static void OverTheBed(GameController game)
             {
                 Session session = game._session;
-                Piece piece = TestablePieces(game, 0)
-                    .Where(p => p.Centroid.X > 30 && p.Centroid.X < 90 && p.Centroid.Y > 25)
+                Piece piece = TestablePieces(game, 2)
+                    .Where(p => p.Centroid.X > 30 && p.Centroid.X < 90)
                     .OrderBy(p => p.Centroid.Y).First();
                 Hold(game, piece, rotation: 0);
-                Face(game, 0, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.3f);
+                Face(game, 2, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.3f);
             }
 
             /// <summary>Crouched in front of a wall, holding a piece from its bottom row.</summary>
             static void CrouchedAtTheBottom(GameController game)
             {
-                Piece piece = TestablePieces(game, 1).OrderBy(p => p.Centroid.Y).First();
+                Piece piece = TestablePieces(game, 3).OrderBy(p => p.Centroid.Y).First();
                 Hold(game, piece, rotation: 0);
                 game._player.ToggleCrouch();
                 game._player.Move(Vector2.zero, 1f); // finishes lowering the eyes
-                Face(game, 1, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.0f);
+                Face(game, 3, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.0f);
             }
 
             static IEnumerable<Piece> TestablePieces(GameController game, int wall) =>
@@ -834,7 +833,7 @@ namespace StickerGame.Game
             static void Inspect(GameController game)
             {
                 Hold(game, LoosePieceNear(game, 2, new Vector2(0.3f, 0.6f)), rotation: 0);
-                game._player.SetPose(new Vector3(1.4f, 0f, 1.8f), -90f, 10f);
+                game._player.SetPose(new Vector3(2.0f, 0f, 2.5f), -90f, 10f);
                 game._scriptedInspect = true;
                 game._inspectYaw = 28f;
                 game._inspectPitch = -18f;
@@ -873,13 +872,13 @@ namespace StickerGame.Game
                     game.ProcessEvents();
                     game._views.LayFlat(a.Id, new Vector3(2f, 0.01f, 1.5f), 0f);
                 }
-                game._player.SetPose(new Vector3(3.3f, 0f, 0.5f), -40f, 0f);
-                game._player.LookAt(new Vector3(1.2f, 1.2f, 3.0f));
+                game._player.SetPose(new Vector3(5.6f, 0f, 0.7f), -40f, 0f);
+                game._player.LookAt(new Vector3(1.5f, 1.0f, 4.6f));
             }
 
             static IEnumerable<Int2> Spots(WallSpec wall)
             {
-                for (int y = wall.Height - 25; y > 25; y -= 6)
+                for (int y = wall.Height - 15; y > 15; y -= 6)
                 for (int x = 30; x < wall.Width - 30; x += 6)
                     yield return new Int2(x, y);
             }
@@ -887,15 +886,15 @@ namespace StickerGame.Game
             static void Complete(GameController game)
             {
                 Session session = game._session;
-                foreach (Piece piece in session.Pieces.Where(p => p.HomeWall == 1).ToList())
+                foreach (Piece piece in session.Pieces.Where(p => p.HomeWall == 3).ToList())
                 {
                     if (session.GroupOfPiece(piece.Id).State != GroupState.Loose)
                         continue;
                     Hold(game, piece, rotation: 0);
-                    session.Place(1, session.CenterMm(piece.Centroid), 1000);
+                    session.Place(3, session.CenterMm(piece.Centroid), 1000);
                     game.ProcessEvents();
                 }
-                game._player.SetPose(new Vector3(1.0f, 0f, 1.8f), 90f, -5f);
+                game._player.SetPose(new Vector3(2.4f, 0f, 2.5f), 90f, -5f);
             }
         }
 

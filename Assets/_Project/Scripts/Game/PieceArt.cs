@@ -5,57 +5,62 @@ using UnityEngine;
 
 namespace StickerGame.Game
 {
-    /// <summary>A wall's image, readable, mapped onto the wall's mural (scaled to cover it, centered).</summary>
-    public sealed class MuralImage
+    /// <summary>
+    /// A wall's art, readable: its image and its label map (which piece every pixel belongs to), both a whole number of
+    /// pixels per cell, row 0 at the bottom like the cell grid.
+    /// </summary>
+    public sealed class MuralArt
     {
+        public readonly int PixelsPerCell;
         readonly Color32[] _pixels;
+        readonly int[] _labels;
         readonly int _width, _height;
-        readonly float _pixelsPerCell, _offsetX, _offsetY;
 
-        public MuralImage(WallSpec wall)
+        public MuralArt(WallSpec wall)
         {
-            var bytes = Resources.Load<TextAsset>(wall.ImageResource);
+            Texture2D image = Load(wall.Art + "-image");
+            Texture2D labels = Load(wall.Art + "-labels");
+            _width = image.width;
+            _height = image.height;
+            PixelsPerCell = _width / wall.Width;
+            if (_width != wall.Width * PixelsPerCell || _height != wall.Height * PixelsPerCell)
+                throw new InvalidOperationException(
+                    $"{wall.Name}: the image is {_width}x{_height} px, not a whole number of pixels per cell for {wall.Width}x{wall.Height} cells.");
+            if (labels.width != _width || labels.height != _height)
+                throw new InvalidOperationException($"{wall.Name}: the label map is {labels.width}x{labels.height} px, the image {_width}x{_height}.");
+
+            _pixels = image.GetPixels32();
+            Color32[] encoded = labels.GetPixels32();
+            _labels = new int[encoded.Length];
+            for (int i = 0; i < encoded.Length; i++)
+            {
+                Color32 c = encoded[i];
+                if (c.b != 255)
+                    throw new InvalidOperationException($"{wall.Name}: label pixel {i} isn't a label.");
+                _labels[i] = c.r | (c.g << 8);
+                if (_labels[i] >= wall.PieceCount)
+                    throw new InvalidOperationException($"{wall.Name}: label {_labels[i]} but only {wall.PieceCount} pieces.");
+            }
+            UnityEngine.Object.Destroy(image);
+            UnityEngine.Object.Destroy(labels);
+        }
+
+        static Texture2D Load(string resource)
+        {
+            var bytes = Resources.Load<TextAsset>(resource);
             if (bytes == null)
-                throw new InvalidOperationException($"Missing image Resources/{wall.ImageResource}.bytes for {wall.Name}.");
+                throw new InvalidOperationException($"Missing Resources/{resource}.bytes.");
             var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             if (!texture.LoadImage(bytes.bytes))
-                throw new InvalidOperationException($"Resources/{wall.ImageResource}.bytes is not a PNG or JPEG.");
-            _pixels = texture.GetPixels32();
-            _width = texture.width;
-            _height = texture.height;
-            UnityEngine.Object.Destroy(texture);
+                throw new InvalidOperationException($"Resources/{resource}.bytes is not a PNG or JPEG.");
             Resources.UnloadAsset(bytes);
-
-            // Cover: the largest scale at which the image still spans the whole mural.
-            _pixelsPerCell = Mathf.Min((float)_width / wall.Width, (float)_height / wall.Height);
-            _offsetX = (_width - wall.Width * _pixelsPerCell) / 2f;
-            _offsetY = (_height - wall.Height * _pixelsPerCell) / 2f;
+            return texture;
         }
 
-        /// <summary>Bilinear sample at a mural point, in cells.</summary>
-        public Color32 Sample(float cellX, float cellY)
-        {
-            float x = Mathf.Clamp(_offsetX + cellX * _pixelsPerCell - 0.5f, 0, _width - 1.001f);
-            float y = Mathf.Clamp(_offsetY + cellY * _pixelsPerCell - 0.5f, 0, _height - 1.001f);
-            int x0 = (int)x, y0 = (int)y;
-            float fx = x - x0, fy = y - y0;
-            Color32 a = _pixels[y0 * _width + x0], b = _pixels[y0 * _width + x0 + 1];
-            Color32 c = _pixels[(y0 + 1) * _width + x0], d = _pixels[(y0 + 1) * _width + x0 + 1];
-            return Color32.Lerp(Color32.Lerp(a, b, fx), Color32.Lerp(c, d, fx), fy);
-        }
-
-        /// <summary>0xRRGGBB per cell, for the core's look-alike rule.</summary>
-        public int[] CellColors(WallSpec wall)
-        {
-            var colors = new int[wall.CellCount];
-            for (int y = 0; y < wall.Height; y++)
-            for (int x = 0; x < wall.Width; x++)
-            {
-                Color32 c = Sample(x + 0.5f, y + 0.5f);
-                colors[wall.Index(x, y)] = (c.r << 16) | (c.g << 8) | c.b;
-            }
-            return colors;
-        }
+        public bool InBounds(int px, int py) => px >= 0 && py >= 0 && px < _width && py < _height;
+        public Color32 Pixel(int px, int py) => _pixels[py * _width + px];
+        /// <summary>The piece (index within the wall) a pixel belongs to; −1 off the mural.</summary>
+        public int Label(int px, int py) => InBounds(px, py) ? _labels[py * _width + px] : -1;
     }
 
     /// <summary>
@@ -64,9 +69,11 @@ namespace StickerGame.Game
     /// </summary>
     public sealed class PieceArt
     {
-        public const int PixelsPerCell = 8;
-        /// <summary>How far the cut lines are pulled in, in cells, so neighbors show a hairline seam.</summary>
-        const float SeamInset = 0.07f;
+        /// <summary>
+        /// Edge pixels with at most this share of their 3×3 neighbourhood in the piece are clear; it pulls the edge in by
+        /// about half a pixel, so neighbors show a hairline seam.
+        /// </summary>
+        const float EdgeShareHidden = 0.4f;
         const int GridSteps = 14;
         const float CurlDepth = 0.03f;
         const float LooseCurlDepth = 0.008f;
@@ -109,51 +116,33 @@ namespace StickerGame.Game
             return px >= 0 && py >= 0 && px < _pixelWidth && py < _pixelHeight && _alpha[py * _pixelWidth + px] > 127;
         }
 
-        public static PieceArt Build(Piece piece, int pieceIndexInWall, CutResult cut, int firstPieceIdOfWall,
-            MuralImage image, float cellMeters)
+        /// <summary>
+        /// Cuts the piece out of its wall's art along the label map. Edge pixels get the share of their 3×3 neighbourhood
+        /// that is the piece's own, pulled in a little, so neighbors show a soft hairline seam.
+        /// </summary>
+        public static PieceArt Build(Piece piece, MuralArt mural, float cellMeters)
         {
-            WallSpec wall = cut.Wall;
-            // Seeds that can claim pixels near this piece: itself and its neighbors.
-            var rivals = new List<int>();
-            foreach (int neighbor in piece.Neighbors)
-                rivals.Add(neighbor - firstPieceIdOfWall);
-            Vector2 self = SeedPoint(cut, pieceIndexInWall);
-            float selfWeight = cut.Weights[pieceIndexInWall];
-
+            int ppc = mural.PixelsPerCell;
             int minX = piece.Min.X - 1, minY = piece.Min.Y - 1;
             int cellsWide = piece.Max.X - piece.Min.X + 3, cellsHigh = piece.Max.Y - piece.Min.Y + 3;
-            int width = cellsWide * PixelsPerCell, height = cellsHigh * PixelsPerCell;
+            int width = cellsWide * ppc, height = cellsHigh * ppc;
+            int originX = minX * ppc, originY = minY * ppc;
             var pixels = new Color32[width * height];
             var alpha = new byte[width * height];
 
             for (int py = 0; py < height; py++)
             for (int px = 0; px < width; px++)
             {
-                float x = minX + (px + 0.5f) / PixelsPerCell;
-                float y = minY + (py + 0.5f) / PixelsPerCell;
-                int i = py * width + px;
-                int cellX = Mathf.FloorToInt(x), cellY = Mathf.FloorToInt(y);
-                Color32 color = image.Sample(x, y);
-                int owner = cut.OwnerAt(cellX, cellY);
-                if (owner < 0 || (owner != pieceIndexInWall && !rivals.Contains(owner)))
-                {
-                    pixels[i] = new Color32(color.r, color.g, color.b, 0);
-                    continue;
-                }
-
-                // Signed distance (in cells) to the nearest power-diagram cut line; negative = a rival owns it.
-                var point = new Vector2(x, y);
-                float ownPower = (point - self).sqrMagnitude - selfWeight;
-                float distance = float.MaxValue;
-                foreach (int rival in rivals)
-                {
-                    Vector2 other = SeedPoint(cut, rival);
-                    float otherPower = (point - other).sqrMagnitude - cut.Weights[rival];
-                    float d = (otherPower - ownPower) / (2f * Vector2.Distance(self, other));
-                    distance = Mathf.Min(distance, d);
-                }
-                float a = Mathf.Clamp01((distance - SeamInset) * PixelsPerCell + 0.5f);
+                int mx = originX + px, my = originY + py;
+                int own = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (mural.Label(mx + dx, my + dy) == piece.IndexInWall)
+                        own++;
+                float a = Mathf.Clamp01((own / 9f - EdgeShareHidden) / (1f - EdgeShareHidden));
                 byte a8 = (byte)Mathf.RoundToInt(a * 255f);
+                Color32 color = mural.InBounds(mx, my) ? mural.Pixel(mx, my) : new Color32(0, 0, 0, 0);
+                int i = py * width + px;
                 alpha[i] = a8;
                 pixels[i] = new Color32(color.r, color.g, color.b, a8);
             }
@@ -183,9 +172,6 @@ namespace StickerGame.Game
                 BuildMesh(piece.Id, "curled", quadMin, quadSize, centroid, radius, CurlDepth),
                 BuildMesh(piece.Id, "loose", quadMin, quadSize, centroid, radius, LooseCurlDepth));
         }
-
-        static Vector2 SeedPoint(CutResult cut, int index) =>
-            new Vector2(cut.Seeds[index].X + 0.5f, cut.Seeds[index].Y + 0.5f);
 
         /// <summary>
         /// A grid over the texture quad. Curled: the edges lift off the surface (toward −z), more the farther they are

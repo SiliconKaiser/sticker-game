@@ -1,84 +1,86 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using StickerGame.Core;
 
 namespace StickerGame.Tests
 {
-    public class CuttingTests
+    public class WallTests
     {
-        [Test]
-        public void ChildrensRoomWallsCutIntoValidPieces()
-        {
-            var config = new GameConfig();
-            var rng = new Pcg32(7, 1);
-            foreach (WallSpec wall in Levels.ChildrensRoom())
-            {
-                int[] colors = TestLevels.PaintingLikeColors(wall, 11);
-                CutResult cut = MuralCutter.Cut(wall, colors, config, rng);
-                Assert.IsEmpty(MuralCutter.InvalidPieces(cut, colors, config), wall.Name);
+        static WallSpec[] ShippedRoom() =>
+            Levels.MuralRoom(art => File.ReadAllBytes($"Assets/_Project/Resources/{art}-cells.bytes"));
 
-                int muralCells = 0;
+        [Test]
+        public void ShippedMuralRoomHasFourBandsOfValidPieces()
+        {
+            WallSpec[] walls = ShippedRoom();
+            Assert.AreEqual(4, walls.Length);
+            int pieces = 0;
+            foreach (WallSpec wall in walls)
+            {
+                Assert.AreEqual(60, wall.Height, wall.Name); // 1.2 m of 20 mm cells
                 for (int y = 0; y < wall.Height; y++)
                 for (int x = 0; x < wall.Width; x++)
-                {
-                    bool mural = wall.IsMural(x, y);
-                    if (mural) muralCells++;
-                    Assert.AreEqual(mural, cut.OwnerAt(x, y) >= 0, $"{wall.Name} cell {x},{y}");
-                }
-                Assert.AreEqual((muralCells + 200) / 400, cut.PieceCount, wall.Name);
+                    Assert.IsTrue(wall.IsMural(x, y), $"{wall.Name} cell {x},{y}");
+                pieces += wall.PieceCount;
             }
+            Assert.That(pieces, Is.InRange(350, 450));
         }
 
-        [TestCase(1UL)]
-        [TestCase(2UL)]
-        [TestCase(3UL)]
-        public void ChildrensRoomCutsWithOtherSeeds(ulong seed)
+        [Test]
+        public void ShippedMuralRoomStartsAGame()
         {
-            var config = new GameConfig();
-            var rng = new Pcg32(seed, 1);
-            foreach (WallSpec wall in Levels.ChildrensRoom())
+            Session session = Session.Create(new GameConfig(), ShippedRoom(), 1, 2, new[] { 5, 1 });
+            Assert.AreEqual(session.Walls.Sum(w => w.PieceCount), session.Pieces.Count);
+            Assert.IsFalse(session.IsComplete);
+        }
+
+        [Test]
+        public void CellGridIsReadBottomRowFirst()
+        {
+            // 3 × 2 cells: bottom row 0 0 1, top row none 1 1.
+            WallSpec wall = WallSpec.FromCells("Tiny", "none", StickerTexture.Matte,
+                CellBytes(3, 2, 2, 0, 0, 1, 0xFFFF, 1, 1));
+            Assert.AreEqual(0, wall.OwnerAt(0, 0));
+            Assert.AreEqual(1, wall.OwnerAt(2, 0));
+            Assert.AreEqual(-1, wall.OwnerAt(0, 1));
+            Assert.IsFalse(wall.IsMural(0, 1));
+            Assert.AreEqual(1, wall.OwnerAt(1, 1));
+        }
+
+        [Test]
+        public void BrokenCellGridsAreRejected()
+        {
+            // A piece in two parts.
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Split", "none", StickerTexture.Matte,
+                CellBytes(3, 1, 2, 0, 1, 0)));
+            // A piece without cells.
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Missing", "none", StickerTexture.Matte,
+                CellBytes(2, 1, 3, 0, 1)));
+            // An owner beyond the piece count.
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Range", "none", StickerTexture.Matte,
+                CellBytes(2, 1, 1, 0, 1)));
+            // Too few cells for the size.
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Short", "none", StickerTexture.Matte,
+                CellBytes(2, 2, 1, 0, 0)));
+            // Not a cell grid.
+            Assert.Throws<ArgumentException>(() => WallSpec.FromCells("Garbage", "none", StickerTexture.Matte,
+                new byte[20]));
+        }
+
+        static byte[] CellBytes(int width, int height, int pieces, params int[] owners)
+        {
+            var bytes = new List<byte> { (byte)'S', (byte)'T', (byte)'K', (byte)'P' };
+            foreach (int value in new[] { width, height, pieces })
+                bytes.AddRange(BitConverter.GetBytes(value));
+            foreach (int owner in owners)
             {
-                int[] colors = TestLevels.PaintingLikeColors(wall, seed + 20);
-                CutResult cut = MuralCutter.Cut(wall, colors, config, rng);
-                Assert.IsEmpty(MuralCutter.InvalidPieces(cut, colors, config), wall.Name);
+                bytes.Add((byte)(owner & 0xFF));
+                bytes.Add((byte)(owner >> 8));
             }
-        }
-
-        [Test]
-        public void SingleColorWallStillAvoidsLookAlikes()
-        {
-            var wall = new WallSpec("Flat", "none", StickerTexture.Matte, 80, 60);
-            int[] colors = Enumerable.Repeat(0x808080, wall.CellCount).ToArray();
-            var config = new GameConfig();
-            CutResult cut = MuralCutter.Cut(wall, colors, config, new Pcg32(3));
-            Assert.IsEmpty(MuralCutter.InvalidPieces(cut, colors, config));
-        }
-
-        [Test]
-        public void SameSeedCutsTheSameWay()
-        {
-            WallSpec wall = Levels.ChildrensRoom()[1];
-            int[] colors = TestLevels.PaintingLikeColors(wall, 5);
-            var config = new GameConfig();
-            CutResult a = MuralCutter.Cut(wall, colors, config, new Pcg32(42));
-            CutResult b = MuralCutter.Cut(wall, colors, config, new Pcg32(42));
-            CollectionAssert.AreEqual(a.Owner, b.Owner);
-        }
-
-        [Test]
-        public void AspectRuleRejectsSkinnyPieces()
-        {
-            // Two pieces: a 30x4 strip and the rest. The strip breaks the 2:1 limit.
-            var wall = new WallSpec("Strip", "none", StickerTexture.Matte, 30, 8);
-            var owner = new int[wall.CellCount];
-            for (int y = 0; y < wall.Height; y++)
-            for (int x = 0; x < wall.Width; x++)
-                owner[wall.Index(x, y)] = y < 4 ? 0 : 1;
-            var cut = new CutResult(wall, owner, new[] { new Int2(15, 1), new Int2(15, 6) }, new int[2]);
-            int[] colors = TestLevels.PaintingLikeColors(wall, 1);
-            var config = new GameConfig { AreaTolerancePercent = 100 };
-            CollectionAssert.AreEquivalent(new[] { 0, 1 }, MuralCutter.InvalidPieces(cut, colors, config));
+            return bytes.ToArray();
         }
     }
 
@@ -200,11 +202,12 @@ namespace StickerGame.Tests
         public void MisplacedStickerBlocksTheRightSpot()
         {
             Session session = TestLevels.Room();
-            Piece target = TestLevels.LoosePiece(session, 0, inner: true);
             Piece blocker = session.Pieces.First(p => p.HomeWall == 1 &&
                                                      session.GroupOfPiece(p.Id).State == GroupState.Loose);
             TestLevels.Hold(session, blocker, rotation: 0);
-            Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000).Kind);
+            // A spot on wall A where the blocker fits (clear of anchors and the window).
+            Piece target = TestLevels.LoosePieces(session, 0).First(p => !p.IsEdge &&
+                session.PreviewPlacement(0, session.CenterMm(p.Centroid), 1000).Kind == PlacementKind.Misplaced);
             Assert.IsTrue(session.Place(0, session.CenterMm(target.Centroid), 1000));
             Assert.AreEqual(GroupState.Misplaced, session.GroupOfPiece(blocker.Id).State);
 
@@ -366,35 +369,64 @@ namespace StickerGame.Tests
 
     static class TestLevels
     {
-        /// <summary>A small two-wall room with 200 mm pieces, quick to cut.</summary>
+        /// <summary>A small two-wall room cut into Voronoi pieces about 200 mm across; wall A has a window hole.</summary>
         public static Session Room(GameConfig config = null)
         {
-            config ??= new GameConfig();
-            config.TargetPieceSideMm = 200;
             var walls = new[]
             {
-                new WallSpec("A", "none", StickerTexture.Matte, 60, 40,
-                    new Obstacle(ObstacleKind.Window, new CellRect(25, 15, 12, 12))),
-                new WallSpec("B", "none", StickerTexture.Glossy, 50, 40)
+                VoronoiWall("A", StickerTexture.Matte, 60, 40, 10, 1, hole: (25, 15, 12, 12)),
+                VoronoiWall("B", StickerTexture.Glossy, 50, 40, 10, 2)
             };
-            int[][] colors = walls.Select((w, i) => PaintingLikeColors(w, (ulong)i + 1)).ToArray();
-            return Session.Create(config, walls, colors, 1234, 99, new[] { 3, 1 });
+            return Session.Create(config ?? new GameConfig(), walls, 1234, 99, new[] { 3, 1 });
         }
 
-        /// <summary>Smooth gradients plus noise, like a painting.</summary>
-        public static int[] PaintingLikeColors(WallSpec wall, ulong seed)
+        /// <summary>
+        /// Cells go to the nearest of jittered grid seeds (ties: the lower seed); each connected part becomes a piece.
+        /// Cells in the hole aren't mural.
+        /// </summary>
+        public static WallSpec VoronoiWall(string name, StickerTexture texture, int width, int height, int side,
+            ulong seed, (int X, int Y, int Width, int Height)? hole = null)
         {
-            var rng = new Pcg32(seed, 7);
-            var colors = new int[wall.CellCount];
-            for (int y = 0; y < wall.Height; y++)
-            for (int x = 0; x < wall.Width; x++)
+            var rng = new Pcg32(seed, 3);
+            var seeds = new List<Int2>();
+            for (int gy = 0; gy * side < height; gy++)
+            for (int gx = 0; gx * side < width; gx++)
+                seeds.Add(new Int2(Math.Min(width - 1, gx * side + rng.Range(0, side)),
+                    Math.Min(height - 1, gy * side + rng.Range(0, side))));
+
+            bool InHole(int x, int y) => hole.HasValue && x >= hole.Value.X && x < hole.Value.X + hole.Value.Width &&
+                                         y >= hole.Value.Y && y < hole.Value.Y + hole.Value.Height;
+            var nearest = new int[width * height];
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                nearest[y * width + x] = InHole(x, y)
+                    ? -1
+                    : Enumerable.Range(0, seeds.Count).OrderBy(i => seeds[i].DistanceSquared(new Int2(x, y))).First();
+
+            var owner = Enumerable.Repeat(-1, width * height).ToArray();
+            int pieces = 0;
+            for (int start = 0; start < owner.Length; start++)
             {
-                int r = (x * 255 / wall.Width + rng.Range(0, 40)) & 0xFF;
-                int g = (y * 255 / wall.Height + rng.Range(0, 40)) & 0xFF;
-                int b = ((x + y) * 3 + rng.Range(0, 40)) & 0xFF;
-                colors[wall.Index(x, y)] = (r << 16) | (g << 8) | b;
+                if (nearest[start] < 0 || owner[start] >= 0)
+                    continue;
+                var queue = new Queue<int>(new[] { start });
+                owner[start] = pieces;
+                while (queue.Count > 0)
+                {
+                    int i = queue.Dequeue();
+                    foreach (Int2 n in Int2.Neighbors4(new Int2(i % width, i / width)))
+                    {
+                        int j = n.Y * width + n.X;
+                        if (n.X < 0 || n.Y < 0 || n.X >= width || n.Y >= height || owner[j] >= 0 ||
+                            nearest[j] != nearest[start])
+                            continue;
+                        owner[j] = pieces;
+                        queue.Enqueue(j);
+                    }
+                }
+                pieces++;
             }
-            return colors;
+            return new WallSpec(name, "none", texture, width, height, owner, pieces);
         }
 
         public static IEnumerable<Piece> LoosePieces(Session session, int wall) =>

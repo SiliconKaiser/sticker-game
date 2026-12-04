@@ -3,10 +3,11 @@
 Placeholder art for the next, larger room, made with AI image models as a stopgap until an artist is contracted. The
 generator is `tools/mural/mural.py` (prompts in `tools/mural/sections.toml`); outputs go to `local/mural/`.
 
-## Room and band (proposed)
+## Room and band
 
-- Room about **6 × 5 m**, mural on all four walls, the **door is the one break**, so the mural is one strip of about
-  **20 m** that never has to loop back on itself.
+- Room **6.3 × 5.0 m** (in the game since mural v1), mural on all four walls, the **door is the one break**, so the
+  mural is one strip that never has to loop back on itself: south wall from the door (5.24 m), west (4.9 m), north
+  (6.2 m), east (4.9 m), 21.24 m in all.
 - Band **1.2 m tall, 0.4–1.6 m above the floor**: the top is at standing eye height, the bottom is reached crouching.
 - Mural area ~24 m² against ~22–25 m² of free floor, so loose stickers can mostly lie flat.
 
@@ -72,4 +73,3 @@ van, the day-to-night change happens within about a metre.
 
 - Entities come out smaller than asked (people ~1/10 of the band height, ~12 cm on the wall). Kept for now; judge in
   game whether pieces ~35 cm across read well.
-- The strip is ~21 m; the room's walls decide where it's cut and how long it must be.

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace StickerGame.Core
 {
@@ -41,6 +42,36 @@ namespace StickerGame.Core
             long dx = X - other.X;
             long dy = Y - other.Y;
             return dx * dx + dy * dy;
+        }
+
+        public static IEnumerable<Int2> Neighbors4(Int2 c)
+        {
+            yield return new Int2(c.X + 1, c.Y);
+            yield return new Int2(c.X - 1, c.Y);
+            yield return new Int2(c.X, c.Y + 1);
+            yield return new Int2(c.X, c.Y - 1);
+        }
+
+        /// <summary>Mean point, rounded to the nearest whole point.</summary>
+        public static Int2 Centroid(IReadOnlyCollection<Int2> points)
+        {
+            long sx = 0, sy = 0;
+            foreach (Int2 c in points)
+            {
+                sx += c.X;
+                sy += c.Y;
+            }
+            return new Int2(RoundedDivide(sx, points.Count), RoundedDivide(sy, points.Count));
+        }
+
+        /// <summary>Rounds half away from zero.</summary>
+        public static int RoundedDivide(long value, long divisor)
+        {
+            if (divisor <= 0)
+                throw new ArgumentException("Divisor must be positive.");
+            return value >= 0
+                ? (int)((2 * value + divisor) / (2 * divisor))
+                : -(int)((-2 * value + divisor) / (2 * divisor));
         }
 
         public bool Equals(Int2 other) => this == other;

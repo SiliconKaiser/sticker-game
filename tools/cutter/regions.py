@@ -87,6 +87,7 @@ class Merger:
             self.adj[i][j] = [s, l]
             self.adj[j][i] = [s, l]
         self.perimeter = border + np.array([sum(e[1] for e in d.values()) for d in self.adj])
+        self.border = border
         self.parent = np.arange(n)
         self.alive = np.ones(n, dtype=bool)
         self.version = np.zeros(n, dtype=int)
@@ -144,6 +145,7 @@ class Merger:
         self.area[i] += self.area[j]
         self.m[i] += self.m[j]
         self.perimeter[i] += self.perimeter[j] - 2 * shared
+        self.border[i] += self.border[j]
         self.parent[j] = i
         self.alive[j] = False
         self.version[i] += 1
@@ -151,10 +153,24 @@ class Merger:
         for k in self.adj[i]:
             self.push(i, k) if i < k else self.push(k, i)
 
+    def would_enclose(self, i: int, j: int) -> bool:
+        """Whether merging i and j would leave a sizeable neighbour completely inside the merged piece."""
+        settled = self.args.min_size * self.target
+        for k in set(self.adj[i]) | set(self.adj[j]):
+            if k in (i, j) or self.border[k] > 0 or self.area[k] < settled:
+                continue
+            if all(n in (i, j) for n in self.adj[k]):
+                return True
+        return False
+
     def run(self, pieces: int) -> None:
+        self.blocked = 0
         while self.count > pieces and self.heap:
             c, vi, vj, i, j = heapq.heappop(self.heap)
             if not (self.alive[i] and self.alive[j]) or vi != self.version[i] or vj != self.version[j]:
+                continue
+            if self.would_enclose(i, j):
+                self.blocked += 1
                 continue
             if self.area[i] < self.area[j]:
                 i, j = j, i
@@ -185,6 +201,30 @@ def relax_cuts(labels: np.ndarray, cost: np.ndarray, walls: list[int], radius: f
     return labels.ravel()[seeds][owner]
 
 
+def merge_enclosed(labels: np.ndarray) -> tuple[np.ndarray, int]:
+    """Merges every piece that touches only one other piece (and not the image's edge) into that piece."""
+    merged = 0
+    while True:
+        n = labels.max() + 1
+        pairs = set()
+        for a, b in ((labels[:, :-1], labels[:, 1:]), (labels[:-1, :], labels[1:, :])):
+            differ = a != b
+            pairs.update(zip(a[differ].tolist(), b[differ].tolist()))
+        neighbours: list[set[int]] = [set() for _ in range(n)]
+        for a, b in pairs:
+            neighbours[a].add(b)
+            neighbours[b].add(a)
+        on_edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])).tolist())
+        enclosed = [p for p in range(n) if p not in on_edge and len(neighbours[p]) == 1]
+        if not enclosed:
+            return labels, merged
+        remap = np.arange(n)
+        for p in enclosed:
+            remap[p] = next(iter(neighbours[p]))
+        labels = compact(remap[labels])
+        merged += len(enclosed)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("image", type=Path)
@@ -192,8 +232,9 @@ def main() -> None:
     parser.add_argument("--band-m", type=float, default=1.2, help="the image's height on the wall, in metres")
     parser.add_argument("--pieces", type=int, default=400)
     parser.add_argument("--superpixels", type=int, default=30000, help="tiny regions to start from")
-    parser.add_argument("--max-size", type=float, default=3.0, help="no piece bigger than this times the average")
-    parser.add_argument("--min-size", type=float, default=0.15, help="regions below this times the average merge first")
+    parser.add_argument("--max-size", type=float, default=1.8, help="no piece bigger than this times the average")
+    parser.add_argument("--min-size", type=float, default=0.4, help="regions below this times the average merge first")
+    parser.add_argument("--final-min-size", type=float, default=0.3, help="pieces still below this are merged away")
     parser.add_argument("--size-bias", type=float, default=0.5, help="how much bigger pieces resist growing")
     parser.add_argument("--max-aspect", type=float, default=2.5, help="merges past this elongation are discouraged")
     parser.add_argument("--contact-bias", type=float, default=0.5, help="how much short shared borders resist merging")
@@ -232,7 +273,7 @@ def main() -> None:
     merger = Merger(tiny, strength, walls, target, args)
     merger.run(args.pieces)
     labels = compact(merger.labels()[tiny])
-    log(f"merged into {labels.max() + 1} pieces")
+    log(f"merged into {labels.max() + 1} pieces ({merger.blocked} merges skipped so no piece ends up inside another)")
     relax_radius = args.relax_cm / cm_per_px * s
     labels = compact(relax_cuts(labels, 1 + args.snap * np.maximum(strength, waves), walls, relax_radius))
     log("relaxed the cuts")
@@ -248,7 +289,9 @@ def main() -> None:
     radius = max(1, round(args.min_width_cm / 2 / cm_per_px))
     labels_full = remove_thin_parts(labels_full, radius, min_area=radius * radius * 0.5, rounds=2)
     full_target = full_h * full_w / args.pieces
-    labels_full = compact(merge_small(labels_full, 0.1 * full_target))
+    labels_full = compact(merge_small(labels_full, args.final_min_size * full_target))
+    labels_full, enclosed = merge_enclosed(labels_full)
+    log(f"{enclosed} pieces left inside another merged into it")
 
     stats = piece_stats(labels_full, strength_full, cm_per_px)
     stats["settings"] = {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(args).items()}

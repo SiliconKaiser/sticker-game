@@ -35,24 +35,28 @@ namespace StickerGame.Game
     }
 
     /// <summary>
-    /// Builds the children's room from the level's walls: gray walls, colorful furniture placed where the walls'
-    /// obstacles are, lights. Each mural wall gets a frame transform: origin at its cell (0, 0) corner, x to the right
-    /// and y up as seen from inside, z into the wall.
+    /// Builds the mural room from its four walls: the strip runs around the room in reading order, starting beside the
+    /// door (south, west, north, east), 0.4–1.6 m above the floor, 5 cm short of each corner. The room's size follows
+    /// from the walls. Furniture stays below the band or away from the walls. Each wall gets a frame transform: origin at
+    /// its cell (0, 0) corner, x to the right and y up as seen from inside, z into the wall.
     /// </summary>
     public sealed class Room
     {
-        public const float Width = 4.0f;  // x
-        public const float Depth = 3.6f;  // z
         public const float Height = 2.5f;
-        public const float MuralBottom = 0.10f;
+        public const float MuralBottom = 0.40f;
         public const float MuralInset = 0.05f;
+        /// <summary>Furniture against a wall must stay this far below the mural band.</summary>
+        const float BelowBand = MuralBottom - 0.02f;
         const float Thickness = 0.1f;
+        const float DoorWidth = 0.86f, DoorTop = 2.04f, DoorToCorner = 0.08f;
 
+        public readonly float Width;  // x
+        public readonly float Depth;  // z
         public readonly Transform Root;
         public readonly Transform[] WallFrames;
         public readonly List<ScatterArea> ScatterAreas = new List<ScatterArea>();
-        public readonly Vector3 PlayerStart = new Vector3(3.1f, 0f, 0.75f);
-        public readonly float PlayerStartYaw = -35f;
+        public readonly Vector3 PlayerStart;
+        public readonly float PlayerStartYaw = -40f;
 
         readonly float _cell;
         readonly WallSpec[] _walls;
@@ -63,14 +67,22 @@ namespace StickerGame.Game
         {
             _walls = walls;
             _cell = cellMeters;
+            Width = walls[2].Width * cellMeters + 2 * MuralInset;
+            Depth = walls[1].Width * cellMeters + 2 * MuralInset;
+            PlayerStart = new Vector3(Width - 0.6f, 0f, 0.7f);
             Root = new GameObject("Room").transform;
             WallFrames = new Transform[walls.Length];
         }
 
         public static Room Build(WallSpec[] walls, float cellMeters)
         {
-            if (walls.Length != 3)
-                throw new ArgumentException("The children's room has exactly three mural walls (north, east, west).");
+            if (walls.Length != 4)
+                throw new ArgumentException("The mural room has exactly four walls (south, west, north, east).");
+            if (walls[1].Width != walls[3].Width)
+                throw new ArgumentException($"The west and east murals differ: {walls[1].Width} and {walls[3].Width} cells.");
+            foreach (WallSpec wall in walls)
+                if (MuralBottom + wall.Height * cellMeters > Height - 0.3f)
+                    throw new ArgumentException($"{wall.Name}'s mural is too tall for the room.");
             var room = new Room(walls, cellMeters);
             room.BuildShell();
             room.BuildFurniture();
@@ -83,13 +95,15 @@ namespace StickerGame.Game
 
         void BuildShell()
         {
-            // Frames: north (+z), east (+x), west (−x).
-            WallFrames[0] = Frame("North frame", new Vector3(MuralInset, MuralBottom, Depth), Vector3.forward);
-            WallFrames[1] = Frame("East frame", new Vector3(Width, MuralBottom, Depth - MuralInset), Vector3.right);
-            WallFrames[2] = Frame("West frame", new Vector3(0f, MuralBottom, MuralInset), Vector3.left);
-            CheckFits(0, Width);
-            CheckFits(1, Depth);
-            CheckFits(2, Depth);
+            // The south mural runs from beside the door (its left end, seen from inside) to the south-west corner.
+            float southMuralEnd = MuralInset + _walls[0].Width * _cell;
+            float doorRight = Width - DoorToCorner, doorLeft = doorRight - DoorWidth;
+            if (doorLeft < southMuralEnd + 0.03f)
+                throw new InvalidOperationException($"{_walls[0].Name}'s mural leaves no room for the door.");
+            WallFrames[0] = Frame("South frame", new Vector3(southMuralEnd, MuralBottom, 0f), Vector3.back);
+            WallFrames[1] = Frame("West frame", new Vector3(0f, MuralBottom, MuralInset), Vector3.left);
+            WallFrames[2] = Frame("North frame", new Vector3(MuralInset, MuralBottom, Depth), Vector3.forward);
+            WallFrames[3] = Frame("East frame", new Vector3(Width, MuralBottom, Depth - MuralInset), Vector3.right);
 
             Material wall = Materials.Solid(WallGray, 0.05f);
             Material floor = Materials.Solid(new Color(0.78f, 0.58f, 0.38f), 0.3f);
@@ -101,59 +115,38 @@ namespace StickerGame.Game
             Box("Ceiling", new Vector3(Width / 2, Height + Thickness / 2, Depth / 2),
                 new Vector3(Width + 2 * Thickness, Thickness, Depth + 2 * Thickness), ceiling);
 
-            // North and west walls are solid.
-            Box("North wall", new Vector3(Width / 2, Height / 2, Depth + Thickness / 2),
-                new Vector3(Width + 2 * Thickness, Height, Thickness), wall).AddComponent<WallSurface>().Wall = 0;
             Box("West wall", new Vector3(-Thickness / 2, Height / 2, Depth / 2),
-                new Vector3(Thickness, Height, Depth), wall).AddComponent<WallSurface>().Wall = 2;
+                new Vector3(Thickness, Height, Depth), wall).AddComponent<WallSurface>().Wall = 1;
+            Box("North wall", new Vector3(Width / 2, Height / 2, Depth + Thickness / 2),
+                new Vector3(Width + 2 * Thickness, Height, Thickness), wall).AddComponent<WallSurface>().Wall = 2;
 
-            // East wall, around the window.
-            CellRect window = Obstacle(1, ObstacleKind.Window);
-            float zHigh = Depth - MuralInset - window.X * _cell;
-            float zLow = Depth - MuralInset - (window.X + window.Width) * _cell;
-            float yLow = MuralBottom + window.Y * _cell;
-            float yHigh = MuralBottom + (window.Y + window.Height) * _cell;
+            // East wall, around a window above the band.
+            float windowLow = MuralBottom + _walls[3].Height * _cell + 0.15f, windowHigh = Height - 0.18f;
+            float windowNear = Depth / 2 - 0.7f, windowFar = Depth / 2 + 0.7f;
             float x = Width + Thickness / 2;
-            EastWall("below window", x, 0f, yLow, 0f, Depth, wall);
-            EastWall("above window", x, yHigh, Height, 0f, Depth, wall);
-            EastWall("left of window", x, yLow, yHigh, zHigh, Depth, wall);
-            EastWall("right of window", x, yLow, yHigh, 0f, zLow, wall);
-            BuildWindow(zLow, zHigh, yLow, yHigh);
+            EastWall("below window", x, 0f, windowLow, 0f, Depth, wall);
+            EastWall("above window", x, windowHigh, Height, 0f, Depth, wall);
+            EastWall("left of window", x, windowLow, windowHigh, windowFar, Depth, wall);
+            EastWall("right of window", x, windowLow, windowHigh, 0f, windowNear, wall);
+            BuildWindow(windowNear, windowFar, windowLow, windowHigh);
 
             // South wall, around the door.
-            const float doorLeft = 2.72f, doorRight = 3.58f, doorTop = 2.04f;
-            Box("South wall left", new Vector3((doorLeft - Thickness) / 2, Height / 2, -Thickness / 2),
-                new Vector3(doorLeft + Thickness, Height, Thickness), wall);
-            Box("South wall right", new Vector3((doorRight + Width + Thickness) / 2, Height / 2, -Thickness / 2),
+            Box("South wall", new Vector3((doorLeft - Thickness) / 2, Height / 2, -Thickness / 2),
+                new Vector3(doorLeft + Thickness, Height, Thickness), wall).AddComponent<WallSurface>().Wall = 0;
+            Box("South wall by the door", new Vector3((doorRight + Width + Thickness) / 2, Height / 2, -Thickness / 2),
                 new Vector3(Width + Thickness - doorRight, Height, Thickness), wall);
-            Box("South wall above door", new Vector3((doorLeft + doorRight) / 2, (doorTop + Height) / 2, -Thickness / 2),
-                new Vector3(doorRight - doorLeft, Height - doorTop, Thickness), wall);
-            Box("Door", new Vector3((doorLeft + doorRight) / 2, doorTop / 2, -0.02f),
-                new Vector3(doorRight - doorLeft, doorTop, 0.04f), Materials.Solid(new Color(0.95f, 0.82f, 0.55f), 0.3f));
+            Box("South wall above door", new Vector3((doorLeft + doorRight) / 2, (DoorTop + Height) / 2, -Thickness / 2),
+                new Vector3(doorRight - doorLeft, Height - DoorTop, Thickness), wall);
+            Box("Door", new Vector3((doorLeft + doorRight) / 2, DoorTop / 2, -0.02f),
+                new Vector3(doorRight - doorLeft, DoorTop, 0.04f), Materials.Solid(new Color(0.95f, 0.82f, 0.55f), 0.3f));
             Box("Door handle", new Vector3(doorLeft + 0.1f, 1.0f, 0.02f), new Vector3(0.12f, 0.03f, 0.04f),
                 Materials.Solid(new Color(0.95f, 0.75f, 0.1f), 0.8f));
 
-            // Skirting boards in a cheerful color.
             Material skirting = Materials.Solid(new Color(0.98f, 0.98f, 0.98f), 0.2f);
             Box("Skirting north", new Vector3(Width / 2, 0.04f, Depth - 0.008f), new Vector3(Width, 0.08f, 0.016f), skirting);
             Box("Skirting west", new Vector3(0.008f, 0.04f, Depth / 2), new Vector3(0.016f, 0.08f, Depth), skirting);
             Box("Skirting east", new Vector3(Width - 0.008f, 0.04f, Depth / 2), new Vector3(0.016f, 0.08f, Depth), skirting);
-        }
-
-        void CheckFits(int wall, float wallLength)
-        {
-            float muralLength = _walls[wall].Width * _cell;
-            float muralHeight = _walls[wall].Height * _cell;
-            if (muralLength > wallLength - 2 * MuralInset + 0.001f || MuralBottom + muralHeight > Height)
-                throw new InvalidOperationException($"{_walls[wall].Name}'s mural doesn't fit its wall.");
-        }
-
-        CellRect Obstacle(int wall, ObstacleKind kind)
-        {
-            foreach (Obstacle obstacle in _walls[wall].Obstacles)
-                if (obstacle.Kind == kind)
-                    return obstacle.Rect;
-            throw new InvalidOperationException($"{_walls[wall].Name} has no {kind}.");
+            Box("Skirting south", new Vector3(doorLeft / 2, 0.04f, 0.008f), new Vector3(doorLeft, 0.08f, 0.016f), skirting);
         }
 
         void EastWall(string name, float x, float yLow, float yHigh, float zLow, float zHigh, Material material)
@@ -161,7 +154,7 @@ namespace StickerGame.Game
             if (yHigh - yLow < 0.001f || zHigh - zLow < 0.001f)
                 return;
             Box("East wall " + name, new Vector3(x, (yLow + yHigh) / 2, (zLow + zHigh) / 2),
-                new Vector3(Thickness, yHigh - yLow, zHigh - zLow), material).AddComponent<WallSurface>().Wall = 1;
+                new Vector3(Thickness, yHigh - yLow, zHigh - zLow), material).AddComponent<WallSurface>().Wall = 3;
         }
 
         void BuildWindow(float zLow, float zHigh, float yLow, float yHigh)
@@ -170,13 +163,12 @@ namespace StickerGame.Game
             float zMid = (zLow + zHigh) / 2, yMid = (yLow + yHigh) / 2;
             Box("Window sky", new Vector3(Width + Thickness * 0.8f, yMid, zMid),
                 new Vector3(0.01f, yHigh - yLow, zHigh - zLow), Materials.Solid(new Color(0.55f, 0.78f, 1f), 0f, 1.4f));
-            Box("Window sill", new Vector3(Width + 0.02f, yLow - 0.01f, zMid), new Vector3(0.2f, 0.03f, zHigh - zLow + 0.1f),
-                frame).AddComponent<SetDownSurface>();
+            Box("Window sill", new Vector3(Width + 0.02f, yLow - 0.01f, zMid), new Vector3(0.14f, 0.03f, zHigh - zLow + 0.1f),
+                frame);
             Box("Window bar vertical", new Vector3(Width + Thickness * 0.6f, yMid, zMid),
                 new Vector3(0.03f, yHigh - yLow, 0.04f), frame);
             Box("Window bar horizontal", new Vector3(Width + Thickness * 0.6f, yMid, zMid),
                 new Vector3(0.03f, 0.04f, zHigh - zLow), frame);
-            // Reveal: the hole's inner sides.
             Box("Window reveal top", new Vector3(Width + Thickness / 2, yHigh + 0.005f, zMid),
                 new Vector3(Thickness, 0.01f, zHigh - zLow), frame);
             Box("Window reveal left", new Vector3(Width + Thickness / 2, yMid, zHigh + 0.005f),
@@ -187,78 +179,65 @@ namespace StickerGame.Game
 
         void BuildFurniture()
         {
-            // Bed along the north wall, below the mural's bed cut-out.
-            CellRect bed = Obstacle(0, ObstacleKind.Bed);
-            float bedLeft = MuralInset + bed.X * _cell + 0.01f;
-            float bedRight = MuralInset + (bed.X + bed.Width) * _cell - 0.01f;
-            float bedTopLimit = MuralBottom + bed.Height * _cell;
-            float bedFront = Depth - 1.0f;
-            float bedMid = (bedLeft + bedRight) / 2;
-            Box("Bed frame", new Vector3(bedMid, 0.16f, (bedFront + Depth) / 2),
-                new Vector3(bedRight - bedLeft, 0.32f, Depth - bedFront - 0.01f), Materials.Solid(new Color(0.2f, 0.45f, 0.85f), 0.35f));
-            var mattress = Box("Mattress", new Vector3(bedMid, 0.41f, (bedFront + Depth) / 2),
-                new Vector3(bedRight - bedLeft - 0.04f, 0.18f, Depth - bedFront - 0.05f), Materials.Solid(new Color(0.97f, 0.96f, 0.93f), 0.1f));
-            mattress.AddComponent<SetDownSurface>();
-            var blanket = Box("Blanket", new Vector3(bedMid + 0.22f, 0.515f, (bedFront + Depth) / 2),
-                new Vector3(bedRight - bedLeft - 0.46f, 0.03f, Depth - bedFront - 0.02f), Materials.Solid(new Color(1f, 0.78f, 0.15f), 0.1f));
-            blanket.AddComponent<SetDownSurface>();
-            Box("Pillow", new Vector3(bedLeft + 0.25f, 0.55f, (bedFront + Depth) / 2 + 0.05f),
-                new Vector3(0.36f, 0.1f, 0.6f), Materials.Solid(new Color(1f, 0.65f, 0.75f), 0.1f));
-            if (0.6f > bedTopLimit + 0.001f)
-                throw new InvalidOperationException("The pillow pokes above the bed's cut-out in the mural.");
+            // A low floor bed along the north wall, under the band.
+            const float bedLeft = 0.25f, bedRight = 2.25f;
+            float bedFront = Depth - 1.0f, bedMid = (bedLeft + bedRight) / 2, bedZ = (bedFront + Depth) / 2;
+            Box("Bed frame", new Vector3(bedMid, 0.08f, bedZ), new Vector3(bedRight - bedLeft, 0.16f, Depth - bedFront - 0.01f),
+                Materials.Solid(new Color(0.2f, 0.45f, 0.85f), 0.35f));
+            Box("Mattress", new Vector3(bedMid, 0.23f, bedZ), new Vector3(bedRight - bedLeft - 0.04f, 0.14f, Depth - bedFront - 0.05f),
+                Materials.Solid(new Color(0.97f, 0.96f, 0.93f), 0.1f)).AddComponent<SetDownSurface>();
+            Box("Blanket", new Vector3(bedMid + 0.22f, 0.315f, bedZ), new Vector3(bedRight - bedLeft - 0.46f, 0.03f, Depth - bedFront - 0.02f),
+                Materials.Solid(new Color(1f, 0.78f, 0.15f), 0.1f)).AddComponent<SetDownSurface>();
+            var pillow = Box("Pillow", new Vector3(bedLeft + 0.25f, 0.34f, bedZ + 0.05f), new Vector3(0.36f, 0.08f, 0.6f),
+                Materials.Solid(new Color(1f, 0.65f, 0.75f), 0.1f));
+            CheckBelowBand(pillow);
             ScatterAreas.Add(new ScatterArea("Bed", bedLeft + 0.5f, bedFront + 0.15f, bedRight - 0.15f, Depth - 0.15f));
 
-            // Desk against the west wall.
-            CellRect desk = Obstacle(2, ObstacleKind.Desk);
-            float deskNear = MuralInset + desk.X * _cell + 0.01f;
-            float deskFar = MuralInset + (desk.X + desk.Width) * _cell - 0.01f;
-            float deskHeight = MuralBottom + desk.Height * _cell - 0.05f;
-            const float deskDepth = 0.62f;
-            Material red = Materials.Solid(new Color(0.9f, 0.25f, 0.2f), 0.4f);
-            var top = Box("Desk top", new Vector3(deskDepth / 2, deskHeight - 0.02f, (deskNear + deskFar) / 2),
-                new Vector3(deskDepth, 0.04f, deskFar - deskNear), red);
-            top.AddComponent<SetDownSurface>();
-            foreach (float lx in new[] { 0.04f, deskDepth - 0.04f })
-            foreach (float lz in new[] { deskNear + 0.04f, deskFar - 0.04f })
-                Box("Desk leg", new Vector3(lx, (deskHeight - 0.04f) / 2, lz), new Vector3(0.04f, deskHeight - 0.04f, 0.04f), red);
-            Box("Desk drawers", new Vector3(deskDepth / 2, deskHeight - 0.2f, deskFar - 0.22f),
-                new Vector3(deskDepth - 0.06f, 0.32f, 0.36f), Materials.Solid(new Color(1f, 0.55f, 0.15f), 0.3f));
-            ScatterAreas.Add(new ScatterArea("Desk", 0.15f, deskNear + 0.2f, deskDepth - 0.12f, deskFar - 0.12f));
-
-            // Lamp on the desk.
-            Material lamp = Materials.Solid(new Color(0.3f, 0.8f, 0.55f), 0.6f);
-            Box("Lamp base", new Vector3(0.18f, deskHeight + 0.01f, deskNear + 0.1f), new Vector3(0.14f, 0.02f, 0.14f), lamp);
-            Box("Lamp stem", new Vector3(0.18f, deskHeight + 0.18f, deskNear + 0.1f), new Vector3(0.02f, 0.34f, 0.02f), lamp);
-            Box("Lamp shade", new Vector3(0.22f, deskHeight + 0.35f, deskNear + 0.1f), new Vector3(0.16f, 0.1f, 0.16f), lamp);
-            _deskLamp = new Vector3(0.3f, deskHeight + 0.22f, deskNear + 0.1f);
-
-            // Low shelf against the south wall, with a few toys.
-            const float shelfLeft = 0.3f, shelfRight = 1.5f, shelfDepth = 0.36f, shelfHeight = 0.9f;
+            // A low toy bench against the west wall, with a few blocks.
+            const float benchDepth = 0.34f, benchHeight = 0.34f;
+            float benchNear = Depth / 2 - 0.8f, benchFar = Depth / 2 + 0.8f, benchMid = (benchNear + benchFar) / 2;
             Material green = Materials.Solid(new Color(0.35f, 0.75f, 0.35f), 0.3f);
-            var shelfTop = Box("Shelf top", new Vector3((shelfLeft + shelfRight) / 2, shelfHeight - 0.015f, shelfDepth / 2),
-                new Vector3(shelfRight - shelfLeft, 0.03f, shelfDepth), green);
-            shelfTop.AddComponent<SetDownSurface>();
-            Box("Shelf body", new Vector3((shelfLeft + shelfRight) / 2, (shelfHeight - 0.03f) / 2, shelfDepth / 2 - 0.01f),
-                new Vector3(shelfRight - shelfLeft, shelfHeight - 0.03f, shelfDepth - 0.02f), Materials.Solid(new Color(0.55f, 0.85f, 0.5f), 0.3f));
-            Box("Shelf board", new Vector3((shelfLeft + shelfRight) / 2, 0.45f, shelfDepth / 2 + 0.005f),
-                new Vector3(shelfRight - shelfLeft - 0.02f, 0.03f, shelfDepth - 0.01f), green);
-            Box("Toy block red", new Vector3(1.3f, shelfHeight + 0.05f, 0.15f), new Vector3(0.1f, 0.1f, 0.1f), Materials.Solid(new Color(0.95f, 0.2f, 0.25f), 0.5f));
-            Box("Toy block blue", new Vector3(1.42f, shelfHeight + 0.04f, 0.2f), new Vector3(0.08f, 0.08f, 0.08f), Materials.Solid(new Color(0.2f, 0.4f, 0.95f), 0.5f));
-            Box("Toy block yellow", new Vector3(1.34f, shelfHeight + 0.14f, 0.16f), new Vector3(0.08f, 0.08f, 0.08f), Materials.Solid(new Color(1f, 0.85f, 0.1f), 0.5f));
-            ScatterAreas.Add(new ScatterArea("Shelf", shelfLeft + 0.1f, 0.12f, 1.12f, shelfDepth - 0.1f));
+            var benchTop = Box("Bench top", new Vector3(benchDepth / 2, benchHeight - 0.015f, benchMid),
+                new Vector3(benchDepth, 0.03f, benchFar - benchNear), green);
+            benchTop.AddComponent<SetDownSurface>();
+            Box("Bench body", new Vector3(benchDepth / 2 + 0.01f, (benchHeight - 0.03f) / 2, benchMid),
+                new Vector3(benchDepth - 0.02f, benchHeight - 0.03f, benchFar - benchNear), Materials.Solid(new Color(0.55f, 0.85f, 0.5f), 0.3f));
+            Box("Toy block red", new Vector3(0.15f, benchHeight + 0.04f, benchFar - 0.15f), new Vector3(0.08f, 0.08f, 0.08f), Materials.Solid(new Color(0.95f, 0.2f, 0.25f), 0.5f));
+            Box("Toy block blue", new Vector3(0.2f, benchHeight + 0.03f, benchFar - 0.27f), new Vector3(0.06f, 0.06f, 0.06f), Materials.Solid(new Color(0.2f, 0.4f, 0.95f), 0.5f));
+            CheckBelowBand(benchTop);
+            ScatterAreas.Add(new ScatterArea("Bench", 0.08f, benchNear + 0.1f, benchDepth - 0.08f, benchFar - 0.4f));
+
+            // A play table with two stools, out in the room.
+            const float tableHeight = 0.52f;
+            var table = new Rect(Width - 2.1f, Depth / 2 - 0.15f, 1.0f, 0.7f);
+            Material red = Materials.Solid(new Color(0.9f, 0.25f, 0.2f), 0.4f);
+            Box("Table top", new Vector3(table.center.x, tableHeight - 0.02f, table.center.y),
+                new Vector3(table.width, 0.04f, table.height), red).AddComponent<SetDownSurface>();
+            foreach (float lx in new[] { table.xMin + 0.04f, table.xMax - 0.04f })
+            foreach (float lz in new[] { table.yMin + 0.04f, table.yMax - 0.04f })
+                Box("Table leg", new Vector3(lx, (tableHeight - 0.04f) / 2, lz), new Vector3(0.04f, tableHeight - 0.04f, 0.04f), red);
+            Material orange = Materials.Solid(new Color(1f, 0.55f, 0.15f), 0.3f);
+            Box("Stool", new Vector3(table.center.x - 0.25f, 0.15f, table.yMin - 0.25f), new Vector3(0.3f, 0.3f, 0.3f), orange);
+            Box("Stool", new Vector3(table.center.x + 0.25f, 0.15f, table.yMax + 0.25f), new Vector3(0.3f, 0.3f, 0.3f), orange);
+            ScatterAreas.Add(new ScatterArea("Table", table.xMin + 0.1f, table.yMin + 0.1f, table.xMax - 0.1f, table.yMax - 0.1f));
 
             // Rug.
-            var rug = Box("Rug", new Vector3(2.25f, 0.005f, 1.55f), new Vector3(1.9f, 0.01f, 1.3f), Materials.Solid(new Color(0.2f, 0.7f, 0.75f), 0.05f));
+            var rug = Box("Rug", new Vector3(Width / 2 - 0.4f, 0.005f, Depth / 2 - 0.2f), new Vector3(2.4f, 0.01f, 1.7f), Materials.Solid(new Color(0.2f, 0.7f, 0.75f), 0.05f));
             rug.AddComponent<SetDownSurface>();
-            var rugInner = Box("Rug pattern", new Vector3(2.25f, 0.011f, 1.55f), new Vector3(1.3f, 0.002f, 0.75f), Materials.Solid(new Color(0.95f, 0.45f, 0.6f), 0.05f));
+            var rugInner = Box("Rug pattern", new Vector3(Width / 2 - 0.4f, 0.011f, Depth / 2 - 0.2f), new Vector3(1.7f, 0.002f, 1.0f), Materials.Solid(new Color(0.95f, 0.45f, 0.6f), 0.05f));
             rugInner.AddComponent<SetDownSurface>();
 
-            // Floor: the open middle and the corner beside the bed.
-            ScatterAreas.Insert(0, new ScatterArea("Floor", 0.9f, 0.55f, Width - 0.3f, bedFront - 0.25f));
-            ScatterAreas.Insert(1, new ScatterArea("Floor by the bed", bedRight + 0.25f, bedFront, Width - 0.3f, Depth - 0.3f));
+            // Floor: the open middle (pieces that land under the table end up on it), and beside the bed.
+            ScatterAreas.Insert(0, new ScatterArea("Floor", 0.6f, 0.6f, Width - 0.5f, bedFront - 0.25f));
+            ScatterAreas.Insert(1, new ScatterArea("Floor by the bed", bedRight + 0.25f, bedFront, Width - 0.5f, Depth - 0.4f));
         }
 
-        Vector3 _deskLamp;
+        static void CheckBelowBand(GameObject furniture)
+        {
+            float top = furniture.GetComponent<Renderer>().bounds.max.y;
+            if (top > BelowBand)
+                throw new InvalidOperationException($"{furniture.name} ({top:F2} m) reaches into the mural band.");
+        }
 
         void BuildLights()
         {
@@ -269,17 +248,19 @@ namespace StickerGame.Game
             RenderSettings.ambientProbe = ambient;
             RenderSettings.skybox = null;
 
-            // The ceiling lamp shines down and out (a wide spot), so the ceiling right above it doesn't blow out.
-            Light ceiling = PointLight("Ceiling light", new Vector3(Width / 2, Height - 0.12f, Depth / 2),
-                new Color(1f, 0.94f, 0.85f), 4.5f, 9f);
-            ceiling.type = LightType.Spot;
-            ceiling.spotAngle = 165f;
-            ceiling.innerSpotAngle = 90f;
-            ceiling.transform.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
-            PointLight("Desk lamp", _deskLamp, new Color(1f, 0.85f, 0.6f), 0.35f, 1.8f);
-            PointLight("Window light", new Vector3(Width - 0.6f, 1.5f, Depth / 2), new Color(0.75f, 0.85f, 1f), 0.9f, 4f);
-            Box("Ceiling lamp", new Vector3(Width / 2, Height - 0.05f, Depth / 2), new Vector3(0.4f, 0.08f, 0.4f),
-                Materials.Solid(new Color(1f, 0.97f, 0.9f), 0f, 1.5f));
+            // Two ceiling lamps shine down and out (wide spots), so the ceiling right above them doesn't blow out.
+            foreach (float lampX in new[] { Width * 0.3f, Width * 0.7f })
+            {
+                Light ceiling = PointLight("Ceiling light", new Vector3(lampX, Height - 0.12f, Depth / 2),
+                    new Color(1f, 0.94f, 0.85f), 3.6f, 9f);
+                ceiling.type = LightType.Spot;
+                ceiling.spotAngle = 165f;
+                ceiling.innerSpotAngle = 90f;
+                ceiling.transform.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+                Box("Ceiling lamp", new Vector3(lampX, Height - 0.05f, Depth / 2), new Vector3(0.4f, 0.08f, 0.4f),
+                    Materials.Solid(new Color(1f, 0.97f, 0.9f), 0f, 1.5f));
+            }
+            PointLight("Window light", new Vector3(Width - 0.6f, 1.8f, Depth / 2), new Color(0.75f, 0.85f, 1f), 0.9f, 4f);
         }
 
         Light PointLight(string name, Vector3 position, Color color, float intensity, float range)
