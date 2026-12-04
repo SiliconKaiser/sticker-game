@@ -1,0 +1,52 @@
+# Prompts for the mural generator (tools/mural/mural.py). See notes/mural.md for the plan.
+
+# Rules every frame follows, whatever its style or section.
+common = """
+A wide side-view panorama for a children's room wall mural, one continuous scene.
+The horizon sits at the same height everywhere: the top fifth of the image is sky, the rest is ground, water or
+seabed seen from the side. The scene is dense: every part of the image has something happening, with dozens of
+characters, animals and objects of roughly even size (each about a sixth to a quarter of the image height), overlapping
+each other, with very little empty background. No text, no letters, no logos, no frame or border, no vignette.
+"""
+
+# Style candidates. One gets chosen and used for the whole mural.
+[styles]
+wimmel = """
+Style: a busy hidden-object picture book. Fine black ink outlines, flat watercolour washes, many small people and
+animals each doing their own little activity, gentle humour.
+"""
+bold = """
+Style: bold cartoon illustration with thick black outlines, flat saturated colours, simple shading, energetic poses,
+graffiti-cartoon attitude but friendly for children.
+"""
+gouache = """
+Style: mid-century children's storybook painted in gouache, visible brush texture, soft coloured outlines, limited
+harmonious palette, charming stylised shapes.
+"""
+papercut = """
+Style: layered cut-paper collage, every shape a crisp flat piece of coloured paper with a subtle paper texture and a
+tiny drop shadow, shapes overlapping in layers, no outlines.
+"""
+
+# Sections ("biomes") in order along the wall, left to right. Same style, different subject and palette.
+[sections]
+reef = """
+Section: a coral reef seen in cross-section below the waterline, with a strip of sky and the sea surface at the top.
+Fish, turtles, octopuses, crabs, divers and a small submarine. Palette: teal, turquoise, coral pink, sunny yellow.
+"""
+harbour = """
+Section: a sunny beach and fishing harbour. Boats, a lighthouse, beach huts, people swimming, fishing, building
+sandcastles and selling ice cream. Palette: sand, sea blue, white, coral red.
+"""
+jungle = """
+Section: a dense jungle. Giant leaves, vines, a river, monkeys, parrots, tigers, frogs, explorers and a tree house.
+Palette: many greens, with bright flowers and birds as accents.
+"""
+desert = """
+Section: a desert market town. Dunes, camels, tents, market stalls with pots and spices, a caravan, palm trees at an
+oasis. Palette: ochre, orange, terracotta, warm purple shadows.
+"""
+mountains = """
+Section: snowy mountains at night. Pine forests, a cable car, skiers, sledding children, a mountain hut with lit
+windows, owls, foxes, stars and a big moon. Palette: deep blue, violet, white, warm yellow lights.
+"""
