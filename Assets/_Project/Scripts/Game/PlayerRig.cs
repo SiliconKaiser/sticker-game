@@ -3,11 +3,14 @@ using UnityEngine.InputSystem;
 
 namespace StickerGame.Game
 {
-    /// <summary>Keyboard and mouse bindings, defined in code.</summary>
+    /// <summary>Keyboard, mouse and gamepad bindings, defined in code.</summary>
     public sealed class Controls
     {
         public readonly InputAction Move = new InputAction("Move", InputActionType.Value);
+        /// <summary>Mouse movement, in pixels this frame.</summary>
         public readonly InputAction Look = new InputAction("Look", InputActionType.Value, "<Mouse>/delta");
+        /// <summary>Right stick deflection (a turn rate, unlike <see cref="Look"/>).</summary>
+        public readonly InputAction LookStick = new InputAction("Look stick", InputActionType.Value, "<Gamepad>/rightStick");
         public readonly InputAction Click = new InputAction("Click", InputActionType.Button, "<Mouse>/leftButton");
         public readonly InputAction Inspect = new InputAction("Inspect", InputActionType.Button, "<Mouse>/rightButton");
         public readonly InputAction RotateLeft = new InputAction("Rotate left", InputActionType.Button, "<Keyboard>/q");
@@ -19,6 +22,7 @@ namespace StickerGame.Game
         /// <summary>Toggles crouching. Not Ctrl: Ctrl+W closes the browser tab in the web build.</summary>
         public readonly InputAction Crouch = new InputAction("Crouch", InputActionType.Button, "<Keyboard>/c");
         public readonly InputAction Help = new InputAction("Help", InputActionType.Button, "<Keyboard>/h");
+        /// <summary>Frees the mouse, or pauses a controller player.</summary>
         public readonly InputAction Release = new InputAction("Release cursor", InputActionType.Button, "<Keyboard>/escape");
         public readonly InputAction[] Slots = new InputAction[5];
 
@@ -30,6 +34,19 @@ namespace StickerGame.Game
             Move.AddCompositeBinding("2DVector")
                 .With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow")
                 .With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
+            Move.AddBinding("<Gamepad>/leftStick");
+            Click.AddBinding("<Gamepad>/buttonSouth");
+            Click.AddBinding("<Gamepad>/rightTrigger");
+            Inspect.AddBinding("<Gamepad>/leftTrigger");
+            RotateLeft.AddBinding("<Gamepad>/leftShoulder");
+            RotateRight.AddBinding("<Gamepad>/rightShoulder");
+            CyclePrevious.AddBinding("<Gamepad>/dpad/left");
+            CycleNext.AddBinding("<Gamepad>/dpad/right");
+            Toss.AddBinding("<Gamepad>/buttonWest");
+            Crouch.AddBinding("<Gamepad>/buttonEast");
+            Crouch.AddBinding("<Gamepad>/rightStickPress");
+            Help.AddBinding("<Gamepad>/select");
+            Release.AddBinding("<Gamepad>/start");
             for (int i = 0; i < Slots.Length; i++)
                 Slots[i] = new InputAction($"Slot {i + 1}", InputActionType.Button, $"<Keyboard>/{i + 1}");
             foreach (InputAction action in All())
@@ -46,6 +63,7 @@ namespace StickerGame.Game
         {
             yield return Move;
             yield return Look;
+            yield return LookStick;
             yield return Click;
             yield return Inspect;
             yield return RotateLeft;
@@ -73,7 +91,6 @@ namespace StickerGame.Game
         const float CrouchSpeed = 3.5f;
         const float Speed = 2.2f;
         const float CrouchMoveSpeed = 1.1f;
-        const float LookDegreesPerPixel = 0.09f;
 
         public Camera Camera { get; private set; }
         public CharacterController Controller { get; private set; }
@@ -146,10 +163,11 @@ namespace StickerGame.Game
             ApplyLook();
         }
 
-        public void Look(Vector2 mouseDelta)
+        /// <summary>Turns the view: x to the right, y up, in degrees.</summary>
+        public void Turn(Vector2 degrees)
         {
-            Yaw += mouseDelta.x * LookDegreesPerPixel;
-            Pitch = Mathf.Clamp(Pitch - mouseDelta.y * LookDegreesPerPixel, -85f, 85f);
+            Yaw += degrees.x;
+            Pitch = Mathf.Clamp(Pitch - degrees.y, -85f, 85f);
             ApplyLook();
         }
 

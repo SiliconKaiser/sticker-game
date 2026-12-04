@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using StickerGame.Core;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace StickerGame.Game
 {
@@ -16,6 +17,10 @@ namespace StickerGame.Game
         /// <summary>Fixed, so the mural is cut the same way every session; the scatter changes each time.</summary>
         const ulong LevelSeed = 20261201;
         const float InspectDegreesPerPixel = 0.3f;
+        const float LookDegreesPerPixel = 0.09f;
+        /// <summary>Turn rate at full right-stick deflection. The stick is curved, so small deflections aim finely.</summary>
+        const float StickDegreesPerSecond = 150f;
+        const float InspectStickDegreesPerSecond = 180f;
         static readonly Vector3 HandPosition = new Vector3(0.3f, -0.3f, 0.72f);
         static readonly Quaternion HandRotation = Quaternion.Euler(12f, -14f, 0f);
 
@@ -58,6 +63,8 @@ namespace StickerGame.Game
         PlacementPreview _preview;
         string _prompt = "";
         bool _showHelp = true;
+        /// <summary>Playing with a controller: the game runs without locking the mouse.</summary>
+        bool _padPlaying;
         bool _inspecting;
         float _inspectBlend;
         float _inspectYaw, _inspectPitch;
@@ -178,15 +185,20 @@ namespace StickerGame.Game
             HandleHandKeys();
             bool holding = _session.SelectedSlot >= 0;
             _inspecting = holding && (_scriptedInspect || _controls.Inspect.IsPressed());
-            Vector2 look = _scripted ? Vector2.zero : _controls.Look.ReadValue<Vector2>();
+            // A free mouse just moving over the page (while playing with a controller) doesn't turn the view.
+            bool mouseLocked = Cursor.lockState == CursorLockMode.Locked;
+            Vector2 mouse = _scripted || !mouseLocked ? Vector2.zero : _controls.Look.ReadValue<Vector2>();
+            Vector2 stick = _scripted ? Vector2.zero : _controls.LookStick.ReadValue<Vector2>();
+            stick *= stick.magnitude * Time.deltaTime;
             if (_inspecting)
             {
-                _inspectYaw = Mathf.Clamp(_inspectYaw - look.x * InspectDegreesPerPixel, -75f, 75f);
-                _inspectPitch = Mathf.Clamp(_inspectPitch + look.y * InspectDegreesPerPixel, -75f, 75f);
+                Vector2 tilt = mouse * InspectDegreesPerPixel + stick * InspectStickDegreesPerSecond;
+                _inspectYaw = Mathf.Clamp(_inspectYaw - tilt.x, -75f, 75f);
+                _inspectPitch = Mathf.Clamp(_inspectPitch + tilt.y, -75f, 75f);
             }
             else if (!_scripted)
             {
-                _player.Look(look);
+                _player.Turn(mouse * LookDegreesPerPixel + stick * StickDegreesPerSecond);
                 if (_controls.Crouch.WasPressedThisFrame())
                     _player.ToggleCrouch();
                 _player.Move(_controls.Move.ReadValue<Vector2>(), Time.deltaTime);
@@ -216,23 +228,38 @@ namespace StickerGame.Game
             _prompt = Prompt();
         }
 
-        /// <summary>Locks the cursor on click, frees it on Escape. Returns whether the game has the mouse.</summary>
+        /// <summary>
+        /// Starts play on a click (locking the mouse) or a controller button press; Escape or Start pauses. A mouse click
+        /// while playing with a controller locks the mouse too. Returns whether the game is being played.
+        /// </summary>
         bool UpdateCursor()
         {
             if (_controls.Release.WasPressedThisFrame())
+            {
                 Cursor.lockState = CursorLockMode.None;
-            if (Cursor.lockState == CursorLockMode.Locked)
-                return true;
-            if (_controls.Click.WasPressedThisFrame())
-            {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
+                _padPlaying = false;
             }
-            else
+            bool locked = Cursor.lockState == CursorLockMode.Locked;
+            if (!locked && _controls.Click.WasPressedThisFrame())
             {
-                Cursor.visible = true;
+                // The click that starts play doesn't also count as a game click.
+                if (_controls.Click.activeControl?.device is Gamepad)
+                {
+                    if (!_padPlaying)
+                    {
+                        _padPlaying = true;
+                        return false;
+                    }
+                }
+                else
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    _padPlaying = false;
+                    return false;
+                }
             }
-            return false;
+            Cursor.visible = !locked && !_padPlaying;
+            return locked || _padPlaying;
         }
 
         void HandleHandKeys()
@@ -507,12 +534,12 @@ namespace StickerGame.Game
             }
             _toasts.RemoveAll(t => t.Until <= Time.time);
 
-            if (!_scripted && Cursor.lockState != CursorLockMode.Locked)
+            if (!_scripted && Cursor.lockState != CursorLockMode.Locked && !_padPlaying)
             {
                 GUI.color = new Color(0, 0, 0, 0.45f);
                 GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
                 GUI.color = Color.white;
-                Shadowed(new Rect(0, Screen.height / 2f - 30 * scale, Screen.width, 40 * scale), "Click to play", _big);
+                Shadowed(new Rect(0, Screen.height / 2f - 30 * scale, Screen.width, 40 * scale), "Click to play, or press A on a controller", _big);
             }
         }
 
@@ -600,16 +627,27 @@ namespace StickerGame.Game
             if (_showHelp)
             {
                 y += 8 * scale;
-                string[] lines =
-                {
-                    "WASD move, mouse look",
-                    "Click: pick up / stick / set down / peel",
-                    "Q / E: rotate the held sticker",
-                    "Z / X, scroll, 1-5: switch held sticker",
-                    "Hold right mouse: inspect (move mouse to tilt)",
-                    "C: crouch / stand up",
-                    "G: toss, H: hide help, Esc: free the mouse"
-                };
+                string[] lines = _padPlaying
+                    ? new[]
+                    {
+                        "Left stick move, right stick look",
+                        "A or right trigger: pick up / stick / set down / peel",
+                        "LB / RB: rotate the held sticker",
+                        "D-pad left / right: switch held sticker",
+                        "Hold left trigger: inspect (right stick to tilt)",
+                        "B or right stick click: crouch / stand up",
+                        "X: toss, Back: hide help, Start: pause"
+                    }
+                    : new[]
+                    {
+                        "WASD move, mouse look",
+                        "Click: pick up / stick / set down / peel",
+                        "Q / E: rotate the held sticker",
+                        "Z / X, scroll, 1-5: switch held sticker",
+                        "Hold right mouse: inspect (move mouse to tilt)",
+                        "C: crouch / stand up",
+                        "G: toss, H: hide help, Esc: free the mouse"
+                    };
                 foreach (string line in lines)
                 {
                     Shadowed(new Rect(12 * scale, y, 520 * scale, 20 * scale), line, _small);
