@@ -64,8 +64,9 @@ namespace StickerGame.Game
     }
 
     /// <summary>
-    /// A piece's texture and meshes. Both live in mural space (meters, wall cell (0, 0) at the origin, the sticker facing
-    /// −z), so placing a piece is just positioning its group.
+    /// A piece's texture and flat mesh. Both live in mural space (meters, wall cell (0, 0) at the origin, the sticker
+    /// facing −z), so placing a piece is just positioning its group. Curled meshes (misplaced stickers) depend on the
+    /// whole group, so they are built per group (<see cref="Curl"/>).
     /// </summary>
     public sealed class PieceArt
     {
@@ -74,21 +75,10 @@ namespace StickerGame.Game
         /// about half a pixel, so neighbors show a hairline seam.
         /// </summary>
         const float EdgeShareHidden = 0.4f;
-        const int GridSteps = 20;
-        /// <summary>Misplaced: every edge lifts a little, and the piece's tip peels well off the wall.</summary>
-        const float CurlDepth = 0.008f;
-        const float PeelDepth = 0.04f;
-        /// <summary>The peel starts this far along the way from the middle to the tip.</summary>
-        const float PeelStart = 0.35f;
-        const float LooseCurlDepth = 0.008f;
 
         public readonly Texture2D Texture;
+        /// <summary>A single quad: correct pieces, loose ones and the one in the hand.</summary>
         public readonly Mesh Flat;
-        public readonly Mesh Curled;
-        /// <summary>
-        /// Barely curled, for pieces lying around or in the hand (so overlapping piles don't poke through each other).
-        /// </summary>
-        public readonly Mesh Loose;
         /// <summary>The texture quad's lower-left corner and size, in mural meters.</summary>
         public readonly Vector2 QuadMin;
         public readonly Vector2 QuadSize;
@@ -99,7 +89,7 @@ namespace StickerGame.Game
         readonly int _pixelWidth, _pixelHeight;
 
         PieceArt(Texture2D texture, byte[] alpha, Vector2 quadMin, Vector2 quadSize, Vector2 boundsMin, Vector2 boundsMax,
-            Mesh flat, Mesh curled, Mesh loose)
+            Mesh flat)
         {
             Texture = texture;
             _alpha = alpha;
@@ -110,8 +100,6 @@ namespace StickerGame.Game
             BoundsMin = boundsMin;
             BoundsMax = boundsMax;
             Flat = flat;
-            Curled = curled;
-            Loose = loose;
         }
 
         /// <summary>Whether a point in mural meters is on the sticker (not on the transparent margin).</summary>
@@ -169,78 +157,40 @@ namespace StickerGame.Game
 
             var quadMin = new Vector2(minX, minY) * cellMeters;
             var quadSize = new Vector2(cellsWide, cellsHigh) * cellMeters;
-            var centroid = new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f) * cellMeters;
-            float radius = 0f;
-            foreach (Int2 c in piece.Cells)
-                radius = Mathf.Max(radius, Vector2.Distance(new Vector2(c.X + 0.5f, c.Y + 0.5f) * cellMeters, centroid));
-            radius += 0.7f * cellMeters;
-            // The tip that peels: the cell farthest from the middle.
-            Vector2 tip = centroid;
-            foreach (Int2 c in piece.Cells)
-            {
-                var point = new Vector2(c.X + 0.5f, c.Y + 0.5f) * cellMeters;
-                if ((point - centroid).sqrMagnitude > (tip - centroid).sqrMagnitude)
-                    tip = point;
-            }
-            var peel = new Peel((tip - centroid).normalized, Vector2.Distance(tip, centroid) + 0.5f * cellMeters);
-
             return new PieceArt(texture, alpha, quadMin, quadSize,
                 new Vector2(piece.Min.X, piece.Min.Y) * cellMeters,
                 new Vector2(piece.Max.X + 1, piece.Max.Y + 1) * cellMeters,
-                BuildMesh(piece.Id, "flat", quadMin, quadSize, centroid, radius, 0f, default, 0f),
-                BuildMesh(piece.Id, "curled", quadMin, quadSize, centroid, radius, CurlDepth, peel, PeelDepth),
-                BuildMesh(piece.Id, "loose", quadMin, quadSize, centroid, radius, LooseCurlDepth, default, 0f));
+                Grid(piece.Id, "flat", quadMin, quadSize, 1, 1, null));
         }
 
-        readonly struct Peel
+        /// <summary>This piece's mesh curled as part of a group (see <see cref="Curl"/>). The caller owns the mesh.</summary>
+        public Mesh Curled(int pieceId, Curl curl)
         {
-            public readonly Vector2 Direction;
-            public readonly float Reach;
-
-            public Peel(Vector2 direction, float reach)
-            {
-                Direction = direction;
-                Reach = reach;
-            }
+            // About 5 mm between grid lines, so the bend near the tips is smooth.
+            int nx = Mathf.Clamp(Mathf.CeilToInt(QuadSize.x / 0.005f), 4, 80);
+            int ny = Mathf.Clamp(Mathf.CeilToInt(QuadSize.y / 0.005f), 4, 80);
+            return Grid(pieceId, "curled", QuadMin, QuadSize, nx, ny, curl);
         }
 
-        /// <summary>
-        /// A grid over the texture quad. Curled: the edges lift off the surface (toward −z), more the farther they are
-        /// from the piece's middle, like a sticker that isn't pressed flat; peeled: past PeelStart of the way toward the
-        /// tip the surface rises quadratically, up to <paramref name="peelDepth"/> at the tip.
-        /// </summary>
-        static Mesh BuildMesh(int id, string kind, Vector2 min, Vector2 size, Vector2 centroid, float radius, float curl,
-            Peel peel, float peelDepth)
+        /// <summary>A grid over the texture quad, flat or bent by a curl.</summary>
+        static Mesh Grid(int id, string kind, Vector2 min, Vector2 size, int nx, int ny, Curl curl)
         {
-            int n = GridSteps;
-            var vertices = new Vector3[(n + 1) * (n + 1)];
+            var vertices = new Vector3[(nx + 1) * (ny + 1)];
             var uvs = new Vector2[vertices.Length];
-            for (int j = 0; j <= n; j++)
-            for (int i = 0; i <= n; i++)
+            for (int j = 0; j <= ny; j++)
+            for (int i = 0; i <= nx; i++)
             {
-                var uv = new Vector2((float)i / n, (float)j / n);
+                var uv = new Vector2((float)i / nx, (float)j / ny);
                 Vector2 p = min + Vector2.Scale(uv, size);
-                float z = 0f;
-                if (curl > 0f)
-                {
-                    float t = Mathf.Max(0f, (Vector2.Distance(p, centroid) / radius - 0.55f) / 0.45f);
-                    z = -curl * t * t;
-                }
-                if (peelDepth > 0f)
-                {
-                    float along = Vector2.Dot(p - centroid, peel.Direction) / peel.Reach;
-                    float s = Mathf.Max(0f, (along - PeelStart) / (1f - PeelStart));
-                    z -= peelDepth * s * s;
-                }
-                vertices[j * (n + 1) + i] = new Vector3(p.x, p.y, z);
-                uvs[j * (n + 1) + i] = uv;
+                vertices[j * (nx + 1) + i] = curl != null ? curl.Bend(p) : new Vector3(p.x, p.y, 0f);
+                uvs[j * (nx + 1) + i] = uv;
             }
-            var triangles = new int[n * n * 6];
+            var triangles = new int[nx * ny * 6];
             int k = 0;
-            for (int j = 0; j < n; j++)
-            for (int i = 0; i < n; i++)
+            for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++)
             {
-                int v00 = j * (n + 1) + i, v10 = v00 + 1, v01 = v00 + n + 1, v11 = v01 + 1;
+                int v00 = j * (nx + 1) + i, v10 = v00 + 1, v01 = v00 + nx + 1, v11 = v01 + 1;
                 // Clockwise as seen from −z, so the front faces into the room.
                 triangles[k++] = v00; triangles[k++] = v01; triangles[k++] = v11;
                 triangles[k++] = v00; triangles[k++] = v11; triangles[k++] = v10;
@@ -252,6 +202,116 @@ namespace StickerGame.Game
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
+        }
+    }
+
+    /// <summary>
+    /// How a misplaced sticker (a piece or a whole group) curls off the wall: along its principal axis (the long
+    /// direction of its cells, from their covariance), with both tips lifting.
+    /// <para>
+    /// The model: a sticker curls because its face layer and its adhesive shrink by different amounts (humidity, a
+    /// poor press), which gives the sheet a built-in curvature, like a bimetal strip (Timoshenko). In the middle the
+    /// adhesive holds it flat; toward a tip the adhesion has less area to resist the bending moment, so the sheet
+    /// lets go at a peel front and the free flap bends up. At the front the curvature starts at zero and grows as the
+    /// adhesive's hold fades, settling into the built-in curvature further out. So along the flap (arc length u, 0 at
+    /// the front, Flap at the tip) the angle off the wall is θ(u) = TipAngle·(u / Flap)^1.6: nothing in the middle,
+    /// gently rising, steepest at the tip, where it reaches TipAngle (80°). The flap is the outer FlapShare of each
+    /// half-length, but never longer than MaxFlap: real curl has a fixed radius, so a long group lifts only its ends.
+    /// </para>
+    /// </summary>
+    public sealed class Curl
+    {
+        const float TipAngle = 80f * Mathf.Deg2Rad;
+        const float Exponent = 1.6f;
+        const float FlapShare = 0.45f;
+        const float MaxFlap = 0.045f;
+        const int Steps = 48;
+
+        readonly Vector2 _center, _axis, _across;
+        readonly Side _plus, _minus;
+
+        /// <summary>One end: where the flap starts (along the axis, from the centre) and the bent flap's shape.</summary>
+        sealed class Side
+        {
+            public readonly float Front;
+            public readonly float Flap;
+            /// <summary>Distance along the axis and lift off the wall at arc lengths 0, Flap/Steps, ... Flap.</summary>
+            public readonly float[] Along = new float[Steps + 1], Lift = new float[Steps + 1];
+
+            public Side(float reach)
+            {
+                Flap = Mathf.Min(reach * FlapShare, MaxFlap);
+                Front = reach - Flap;
+                float du = Flap / Steps, along = 0f, lift = 0f;
+                for (int k = 1; k <= Steps; k++)
+                {
+                    float theta = Angle((k - 0.5f) * du);
+                    along += Mathf.Cos(theta) * du;
+                    lift += Mathf.Sin(theta) * du;
+                    Along[k] = along;
+                    Lift[k] = lift;
+                }
+            }
+
+            public float Angle(float u) => TipAngle * Mathf.Pow(Mathf.Clamp01(u / Flap), Exponent);
+
+            /// <summary>Where a point at arc length u past the front ends up: along the axis and off the wall.</summary>
+            public Vector2 At(float u)
+            {
+                if (u >= Flap) // past the tip (the transparent margin): carry straight on
+                    return new Vector2(Along[Steps] + Mathf.Cos(TipAngle) * (u - Flap), Lift[Steps] + Mathf.Sin(TipAngle) * (u - Flap));
+                float k = u / Flap * Steps;
+                int i = Mathf.Min(Steps - 1, (int)k);
+                float t = k - i;
+                return new Vector2(Mathf.Lerp(Along[i], Along[i + 1], t), Mathf.Lerp(Lift[i], Lift[i + 1], t));
+            }
+        }
+
+        /// <param name="cellCenters">The group's cell centres, in mural meters.</param>
+        /// <param name="cellMeters">A cell's size (the tips reach half a cell past the outermost centres).</param>
+        public Curl(IReadOnlyList<Vector2> cellCenters, float cellMeters)
+        {
+            if (cellCenters.Count == 0)
+                throw new ArgumentException("A curl needs cells.");
+            Vector2 sum = Vector2.zero;
+            foreach (Vector2 c in cellCenters)
+                sum += c;
+            _center = sum / cellCenters.Count;
+            float sxx = 0f, syy = 0f, sxy = 0f;
+            foreach (Vector2 c in cellCenters)
+            {
+                Vector2 d = c - _center;
+                sxx += d.x * d.x;
+                syy += d.y * d.y;
+                sxy += d.x * d.y;
+            }
+            float angle = 0.5f * Mathf.Atan2(2f * sxy, sxx - syy); // the covariance's major axis
+            _axis = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            _across = new Vector2(-_axis.y, _axis.x);
+            float plus = 0f, minus = 0f;
+            foreach (Vector2 c in cellCenters)
+            {
+                float a = Vector2.Dot(c - _center, _axis);
+                plus = Mathf.Max(plus, a);
+                minus = Mathf.Max(minus, -a);
+            }
+            _plus = new Side(plus + 0.5f * cellMeters);
+            _minus = new Side(minus + 0.5f * cellMeters);
+        }
+
+        /// <summary>Where a flat point (mural meters) goes once curled; lift is toward −z, off the wall.</summary>
+        public Vector3 Bend(Vector2 p)
+        {
+            Vector2 d = p - _center;
+            float along = Vector2.Dot(d, _axis), across = Vector2.Dot(d, _across);
+            Side side = along >= 0f ? _plus : _minus;
+            float distance = Mathf.Abs(along);
+            if (distance <= side.Front)
+                return new Vector3(p.x, p.y, 0f);
+            Vector2 bent = side.At(distance - side.Front);
+            float sign = along >= 0f ? 1f : -1f;
+            Vector2 flat = _center + _axis * (sign * (side.Front + bent.x)) + _across * across;
+            return new Vector3(flat.x, flat.y, -bent.y);
         }
     }
 }

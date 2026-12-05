@@ -68,8 +68,10 @@ namespace StickerGame.Game
                     strength = 0.1f;
                     break;
                 default:
+                    // Lighter than the others, so a sticker flashing in the way shows through it.
                     tint = Blocked;
-                    strength = 0.55f;
+                    tint.a = 0.4f;
+                    strength = 0.5f;
                     break;
             }
             _root.transform.localScale = new Vector3(scale, scale, 1f);

@@ -66,10 +66,19 @@ namespace StickerGame.Game
 
         Target _target;
         PlacementPreview _preview;
-        string _prompt = "";
-        bool _showHelp = true;
+        ReticleKind _reticle = ReticleKind.Idle;
+        float _reticleSince;
+        /// <summary>Groups flashing because they're in the way of the ghost's spot.</summary>
+        int[] _highlighted = Array.Empty<int>();
+        Sfx _sfx;
+        ulong _scatterSeed;
         /// <summary>Playing with a controller: the game runs without locking the mouse.</summary>
         bool _padPlaying;
+        bool _wasPlaying;
+        float _handFlashUntil;
+        bool _showDebug;
+        float _fpsWindow, _fps, _worstFrameMs, _worstInWindow;
+        int _fpsFrames;
         bool _inspecting;
         float _inspectBlend;
         float _inspectYaw, _inspectPitch;
@@ -93,7 +102,13 @@ namespace StickerGame.Game
             }
         }
 
-        void OnDestroy() => _controls?.Dispose();
+        void OnDestroy()
+        {
+            _controls?.Dispose();
+            SettleWatcher.Landed -= OnLanded;
+        }
+
+        void OnLanded(Vector3 point, float speed) => _sfx.PlayAt("land", point, Mathf.Clamp01(speed / 3f));
 
         // ------------------------------------------------------------------ build
 
@@ -116,6 +131,7 @@ namespace StickerGame.Game
             _player = PlayerRig.Create(_room.PlayerStart, _room.PlayerStartYaw);
             string seedArgument = Argument("-seed");
             ulong scatterSeed = seedArgument != null ? ulong.Parse(seedArgument) : (ulong)DateTime.Now.Ticks;
+            _scatterSeed = scatterSeed;
             _session = Session.Create(_config, level, _room.Areas, LevelSeed, scatterSeed,
                 _room.ScatterAreas.Select(a => a.WeightCm2).ToArray());
             float loaded = Time.realtimeSinceStartup;
@@ -133,31 +149,34 @@ namespace StickerGame.Game
             _glow = gameObject.AddComponent<GlowEffects>();
             _sparkles = Sparkles.Create();
             _controls = new Controls();
+            _sfx = new Sfx(_player.Camera.gameObject);
+            SettleWatcher.Landed += OnLanded;
             _session.DrainEvents();
             Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; loaded in {loaded - started:F2} s, " +
                       $"art and views in {Time.realtimeSinceStartup - loaded:F2} s; scatter seed {scatterSeed}.");
         }
 
         /// <summary>
-        /// Lays the loose pieces where the core scattered them, on the furniture or floor below each spot. Pieces that
-        /// overlap earlier ones sit a sticker's thickness higher, so piles don't flicker.
+        /// Lays the loose pieces where the core scattered them, on the furniture or floor below each spot. A piece that
+        /// would overlap pieces already there rests on top of their colliders (each is 2 mm thick), so piles stack
+        /// like real stickers instead of sharing a plane.
         /// </summary>
         void Scatter()
         {
+            const float gap = 0.0002f;
             Physics.SyncTransforms();
-            var placed = new List<Vector3>();
             foreach (ScatterSpot spot in _session.Scatter)
             {
                 ScatterArea area = _room.ScatterAreas[spot.Surface];
                 float x = Mathf.Lerp(area.Min.x, area.Max.x, spot.UPermille / 1000f);
                 float z = Mathf.Lerp(area.Min.y, area.Max.y, spot.VPermille / 1000f);
                 float y = SurfaceBelow(new Vector3(x, Room.Height - 0.2f, z));
-                int below = placed.Count(p => Mathf.Abs(p.y - y) < 0.1f && new Vector2(p.x - x, p.z - z).sqrMagnitude < 0.16f);
-                const float layer = 2f * StickerViews.HalfThickness + 0.0002f;
-                var position = new Vector3(x, y + StickerViews.HalfThickness + 0.0002f + below * layer, z);
-                _views.LayFlat(spot.Group, position, spot.YawDegrees);
-                placed.Add(new Vector3(x, y, z));
+                _views.LayFlat(spot.Group, new Vector3(x, y + StickerViews.HalfThickness + gap, z), spot.YawDegrees);
+                float top = _views.TopOfStickersUnder(spot.Group, y);
+                if (top > y)
+                    _views.LayFlat(spot.Group, new Vector3(x, top + StickerViews.HalfThickness + gap, z), spot.YawDegrees);
             }
+            Physics.SyncTransforms();
         }
 
         /// <summary>The height of the room or furniture surface below a point, ignoring stickers.</summary>
@@ -182,11 +201,17 @@ namespace StickerGame.Game
             if (!_ready)
                 return;
 
-            if (_controls.Help.WasPressedThisFrame())
-                _showHelp = !_showHelp;
-            if (!_scripted && !UpdateCursor())
+            CountFrame();
+            if (_controls.Debug.WasPressedThisFrame())
+                _showDebug = !_showDebug;
+            bool playing = _scripted || UpdateCursor();
+            if (playing != _wasPlaying && !_scripted)
+                _sfx.Play(playing ? "resume" : "pause", 0.5f, 0f);
+            _wasPlaying = playing;
+            if (!playing)
             {
                 _ghost.Hide();
+                HighlightBlockers(Array.Empty<int>());
                 UpdateHand();
                 return;
             }
@@ -234,21 +259,57 @@ namespace StickerGame.Game
                 _ghost.Show(_preview, _session.GetGroup(_session.SelectedGroup), _views, _room, _cell);
             else
                 _ghost.Hide();
-            _prompt = Prompt();
+            HighlightBlockers(_preview.Kind == PlacementKind.Blocked ? _preview.Blockers : Array.Empty<int>());
+            ReticleKind reticle = ChooseReticle();
+            if (reticle != _reticle)
+            {
+                if (reticle == ReticleKind.Snap && !_scripted)
+                    _sfx.Play("snap", 0.35f);
+                _reticle = reticle;
+                _reticleSince = Time.time;
+            }
         }
 
         /// <summary>
-        /// Starts play on a click (locking the mouse) or a controller button press; Escape or Start pauses. A mouse click
-        /// while playing with a controller locks the mouse too. Returns whether the game is being played.
+        /// Makes the stickers in the way of the ghost's spot flash amber (the ghost itself is red there), so the player
+        /// sees what to peel off; clears the ones no longer in the way.
+        /// </summary>
+        void HighlightBlockers(int[] blockers)
+        {
+            foreach (int id in _highlighted)
+                if (Array.IndexOf(blockers, id) < 0 && _session.GroupExists(id))
+                    _views.Highlight(id, Color.clear);
+            var amber = new Color(1f, 0.72f, 0.1f, 0.2f + 0.45f * (0.5f + 0.5f * Mathf.Sin(Time.time * 9f)));
+            foreach (int id in blockers)
+                _views.Highlight(id, amber);
+            _highlighted = blockers;
+        }
+
+        /// <summary>
+        /// Starts play on a click (locking the mouse) or a controller's A or Start; Escape or Start pauses, and Start
+        /// again resumes. A mouse click while playing with a controller locks the mouse too. Returns whether the game is
+        /// being played.
         /// </summary>
         bool UpdateCursor()
         {
+            bool locked = Cursor.lockState == CursorLockMode.Locked;
             if (_controls.Release.WasPressedThisFrame())
             {
-                Cursor.lockState = CursorLockMode.None;
-                _padPlaying = false;
+                bool pad = _controls.Release.activeControl?.device is Gamepad;
+                if (locked || _padPlaying)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    _padPlaying = false;
+                    Cursor.visible = true;
+                    return false;
+                }
+                if (pad)
+                {
+                    _padPlaying = true;
+                    Cursor.visible = false;
+                    return false; // the press that resumes doesn't also count as a game press
+                }
             }
-            bool locked = Cursor.lockState == CursorLockMode.Locked;
             if (!locked && _controls.Click.WasPressedThisFrame())
             {
                 // The click that starts play doesn't also count as a game click.
@@ -273,10 +334,14 @@ namespace StickerGame.Game
 
         void HandleHandKeys()
         {
+            bool holding = _session.SelectedSlot >= 0;
+            int before = _session.SelectedSlot;
             if (_controls.RotateLeft.WasPressedThisFrame())
                 _session.Rotate(1);
             if (_controls.RotateRight.WasPressedThisFrame())
                 _session.Rotate(-1);
+            if (holding && (_controls.RotateLeft.WasPressedThisFrame() || _controls.RotateRight.WasPressedThisFrame()))
+                _sfx.Play("rotate", 0.5f);
             if (_controls.CyclePrevious.WasPressedThisFrame())
                 _session.Cycle(-1);
             if (_controls.CycleNext.WasPressedThisFrame())
@@ -287,6 +352,8 @@ namespace StickerGame.Game
             for (int i = 0; i < _controls.Slots.Length; i++)
                 if (_controls.Slots[i].WasPressedThisFrame())
                     _session.SelectSlot(i);
+            if (_session.SelectedSlot != before)
+                _sfx.Play("cycle", 0.6f);
         }
 
         Target Aim()
@@ -371,46 +438,49 @@ namespace StickerGame.Game
             };
         }
 
-        string Prompt()
+        /// <summary>
+        /// What the crosshair shows: what a click would do here (the same checks as Click), or why it can't. Replaces
+        /// text prompts; the ghost shows where a held sticker would go.
+        /// </summary>
+        ReticleKind ChooseReticle()
         {
-            bool holding = _session.SelectedSlot >= 0;
             if (_inspecting)
-                return "Move the mouse to tilt it";
+                return ReticleKind.Hidden;
+            bool holding = _session.SelectedSlot >= 0;
             switch (_target.Kind)
             {
                 case TargetKind.Wall:
-                    if (holding)
+                    if (holding && _preview.CanPlace)
+                        return _preview.Kind == PlacementKind.Misplaced ? ReticleKind.Place : ReticleKind.Snap;
+                    // Where it can't go, a click on a misplaced sticker peels it (often the one in the way).
+                    if (_target.Group >= 0 && _session.GetGroup(_target.Group).State == GroupState.Misplaced)
                     {
-                        switch (_preview.Kind)
-                        {
-                            case PlacementKind.OutOfReach: return _target.DistanceMm < 3000 ? "Get closer to stick it" : "";
-                            case PlacementKind.Correct: return "Click: it fits here!";
-                            case PlacementKind.Join: return "Click: snap onto the pieces it belongs with";
-                            case PlacementKind.Misplaced: return "Click: stick it here";
-                            case PlacementKind.Blocked: return "This is its spot, but a sticker is in the way";
-                            case PlacementKind.Invalid: return "Doesn't fit here";
-                        }
-                    }
-                    if (_target.Group >= 0)
-                    {
-                        Group group = _session.GetGroup(_target.Group);
-                        if (group.State == GroupState.Correct)
-                            return "";
                         if (_target.DistanceMm > _config.ReachMm)
-                            return "";
-                        return _session.HandFull ? "Hands full" : "Click: peel it off";
+                            return _target.DistanceMm < 3000 ? ReticleKind.Far : ReticleKind.Idle;
+                        return _session.HandFull ? ReticleKind.HandFull : ReticleKind.Grab;
                     }
-                    return "";
+                    if (!holding)
+                        return ReticleKind.Idle;
+                    switch (_preview.Kind)
+                    {
+                        case PlacementKind.OutOfReach:
+                            return _target.DistanceMm < 3000 ? ReticleKind.Far : ReticleKind.Idle;
+                        case PlacementKind.Blocked:
+                        case PlacementKind.Invalid:
+                            return ReticleKind.Blocked;
+                        default:
+                            return ReticleKind.Idle;
+                    }
                 case TargetKind.Loose:
                     if (_target.DistanceMm > _config.PickupReachMm)
-                        return "";
+                        return _target.DistanceMm < 3500 ? ReticleKind.Far : ReticleKind.Idle;
                     if (!_session.HandFull)
-                        return "Click: pick up";
-                    return holding ? "Hands full. Click: set it down here" : "";
+                        return ReticleKind.Grab;
+                    return ReticleKind.SetDown; // hands full: a click sets the held one down on it
                 case TargetKind.Surface:
-                    return holding && _target.DistanceMm <= _config.PickupReachMm ? "Click: set it down" : "";
+                    return holding && _target.DistanceMm <= _config.PickupReachMm ? ReticleKind.SetDown : ReticleKind.Idle;
                 default:
-                    return "";
+                    return ReticleKind.Idle;
             }
         }
 
@@ -425,8 +495,16 @@ namespace StickerGame.Game
                         return;
                     }
                     if (_target.Group >= 0 && _target.DistanceMm <= _config.ReachMm &&
-                        _session.GetGroup(_target.Group).State == GroupState.Misplaced && !_session.HandFull)
-                        _session.Peel(_target.Group);
+                        _session.GetGroup(_target.Group).State == GroupState.Misplaced)
+                    {
+                        if (_session.HandFull)
+                            HandsFull();
+                        else
+                            _session.Peel(_target.Group);
+                        return;
+                    }
+                    if (_preview.HasPose || _preview.Kind == PlacementKind.OutOfReach)
+                        _sfx.Play("nope", 0.6f);
                     return;
                 case TargetKind.Loose:
                     if (_target.DistanceMm > _config.PickupReachMm)
@@ -460,8 +538,17 @@ namespace StickerGame.Game
         void SetDown(Vector3 point, Vector3 normal)
         {
             int group = _session.Release();
-            if (group >= 0)
-                _views.LayFlat(group, point + normal * (StickerViews.HalfThickness + 0.0002f), _player.Yaw);
+            if (group < 0)
+                return;
+            _views.LayFlat(group, point + normal * (StickerViews.HalfThickness + 0.0002f), _player.Yaw);
+            _sfx.Play("set-down", 0.8f);
+        }
+
+        /// <summary>A click that needs a free hand: a soft "no" and the hand bar flashes.</summary>
+        void HandsFull()
+        {
+            _sfx.Play("nope", 0.6f);
+            _handFlashUntil = Time.time + 0.6f;
         }
 
         void Toss()
@@ -473,6 +560,7 @@ namespace StickerGame.Game
             Transform eye = _player.Camera.transform;
             int group = _session.Release();
             _views.Toss(group, eye.forward * 2.4f + Vector3.up * 1.2f + _player.Velocity);
+            _sfx.Play("toss", 0.7f);
         }
 
         void ProcessEvents()
@@ -482,18 +570,27 @@ namespace StickerGame.Game
                 switch (e.Kind)
                 {
                     case GameEventKind.PickedUp:
+                        _views.Hold(e.Group, _player.Hand);
+                        Sound("pickup", 0.8f);
+                        break;
                     case GameEventKind.Peeled:
                         _views.Hold(e.Group, _player.Hand);
+                        Sound("peel", 0.7f);
                         break;
                     case GameEventKind.PlacedMisplaced:
                         _views.PoseOnWall(e.Group);
+                        Sound("stick", 0.9f);
                         break;
                     case GameEventKind.Joined:
+                        Sound("stick", 0.9f);
+                        Sound("join", 0.6f);
                         _views.Merge(e.Group, e.Merged);
                         foreach (PieceView piece in _views.Get(e.Group).Pieces)
                             _glow.Add(piece.Material, 0f, 0.4f, 0.35f);
                         break;
                     case GameEventKind.PlacedCorrect:
+                        Sound("stick", 0.9f);
+                        Sound("correct", 0.7f);
                         _views.PoseOnWall(e.Group);
                         foreach (PieceView piece in _views.Get(e.Group).Pieces)
                             _glow.Add(piece.Material, 0f, 0.6f, 0.9f);
@@ -501,9 +598,11 @@ namespace StickerGame.Game
                     case GameEventKind.SectionCompleted:
                         CelebrateSection(e.Section);
                         Toast($"{_session.Sections[e.Section].Name} is complete!");
+                        Sound("section", 0.8f);
                         break;
                     case GameEventKind.AllCompleted:
                         Toast("The whole room is tidy. Well done!");
+                        Sound("complete", 0.9f);
                         break;
                 }
             }
@@ -525,6 +624,13 @@ namespace StickerGame.Game
         }
 
         void Toast(string text) => _toasts.Add((text, Time.time + 5f));
+
+        /// <summary>Plays a game sound, except in scripted setups (they place hundreds of pieces at once).</summary>
+        void Sound(string name, float volume)
+        {
+            if (!_scripted)
+                _sfx.Play(name, volume);
+        }
 
         /// <summary>Shows the selected held item in the hand (or up close while inspecting); hides the others.</summary>
         void UpdateHand()
@@ -569,9 +675,9 @@ namespace StickerGame.Game
             }
 
             float scale = Mathf.Max(1f, Screen.height / 720f);
-            DrawCrosshair(scale);
-            if (!string.IsNullOrEmpty(_prompt))
-                Shadowed(new Rect(0, Screen.height / 2f + 18 * scale, Screen.width, 30 * scale), _prompt, _centered);
+            bool paused = _scriptedPause || !_scripted && Cursor.lockState != CursorLockMode.Locked && !_padPlaying;
+            if (!paused)
+                Reticle.Draw(_reticle, new Vector2(Screen.width / 2f, Screen.height / 2f), scale, Time.time, Time.time - _reticleSince);
             DrawHand(scale);
             DrawProgress(scale);
 
@@ -583,13 +689,10 @@ namespace StickerGame.Game
             }
             _toasts.RemoveAll(t => t.Until <= Time.time);
 
-            if (!_scripted && Cursor.lockState != CursorLockMode.Locked && !_padPlaying)
-            {
-                GUI.color = new Color(0, 0, 0, 0.45f);
-                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-                GUI.color = Color.white;
-                Shadowed(new Rect(0, Screen.height / 2f - 30 * scale, Screen.width, 40 * scale), "Click to play, or press A on a controller", _big);
-            }
+            if (paused)
+                DrawPause(scale);
+            if (_showDebug)
+                DrawDebug(scale);
         }
 
         void EnsureStyles()
@@ -612,32 +715,20 @@ namespace StickerGame.Game
             GUI.Label(rect, text, style);
         }
 
-        void DrawCrosshair(float scale)
-        {
-            Color color = _preview.Kind == PlacementKind.Correct || _preview.Kind == PlacementKind.Join
-                ? new Color(0.4f, 1f, 0.5f)
-                : _preview.Kind == PlacementKind.Blocked || _preview.Kind == PlacementKind.Invalid
-                    ? new Color(1f, 0.35f, 0.3f)
-                    : Color.white;
-            float s = 4 * scale;
-            GUI.color = new Color(0, 0, 0, 0.6f);
-            GUI.DrawTexture(new Rect(Screen.width / 2f - s / 2 - 1, Screen.height / 2f - s / 2 - 1, s + 2, s + 2), Texture2D.whiteTexture);
-            GUI.color = color;
-            GUI.DrawTexture(new Rect(Screen.width / 2f - s / 2, Screen.height / 2f - s / 2, s, s), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-        }
-
         void DrawHand(float scale)
         {
             int slots = _config.HandCapacity;
             float size = 64 * scale, gap = 8 * scale;
             float x0 = (Screen.width - slots * size - (slots - 1) * gap) / 2f;
             float y = Screen.height - size - 16 * scale;
+            // A click that needed a free hand flashes the slots amber.
+            float flash = Mathf.Clamp01((_handFlashUntil - Time.time) / 0.6f) * (0.5f + 0.5f * Mathf.Sin(Time.time * 30f));
             for (int i = 0; i < slots; i++)
             {
                 var rect = new Rect(x0 + i * (size + gap), y, size, size);
                 bool selected = i == _session.SelectedSlot;
-                GUI.color = selected ? new Color(1f, 0.9f, 0.4f, 0.9f) : new Color(0f, 0f, 0f, 0.35f);
+                Color border = selected ? new Color(1f, 0.9f, 0.4f, 0.9f) : new Color(0f, 0f, 0f, 0.35f);
+                GUI.color = Color.Lerp(border, new Color(1f, 0.6f, 0.15f, 1f), flash);
                 GUI.DrawTexture(new Rect(rect.x - 2, rect.y - 2, rect.width + 4, rect.height + 4), Texture2D.whiteTexture);
                 GUI.color = new Color(0.15f, 0.15f, 0.17f, 0.75f);
                 GUI.DrawTexture(rect, Texture2D.whiteTexture);
@@ -661,48 +752,130 @@ namespace StickerGame.Game
             }
         }
 
+        /// <summary>How many pieces aren't in their own spot yet.</summary>
+        int PiecesLeft()
+        {
+            int correct = 0;
+            for (int s = 0; s < _session.Sections.Count; s++)
+                correct += _session.CorrectCount(s);
+            return _session.Pieces.Count - correct;
+        }
+
         void DrawProgress(float scale)
         {
-            float y = 10 * scale;
-            for (int s = 0; s < _session.Sections.Count; s++)
+            int left = PiecesLeft();
+            string text = left == 0 ? "All done!" : left == 1 ? "1 piece left" : $"{left} pieces left";
+            Shadowed(new Rect(16 * scale, 10 * scale, 400 * scale, 34 * scale), text,
+                new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
+        }
+
+        /// <summary>The pause screen: how to resume, and the controls for mouse and keyboard and for a controller.</summary>
+        void DrawPause(float scale)
+        {
+            GUI.color = new Color(0, 0, 0, 0.55f);
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            float top = Screen.height * 0.22f;
+            Shadowed(new Rect(0, top, Screen.width, 40 * scale), "Paused", _big);
+            Shadowed(new Rect(0, top + 40 * scale, Screen.width, 30 * scale),
+                "Click to play, or press Start or A on a controller", _centered);
+
+            string[] keyboard =
             {
-                Section section = _session.Sections[s];
-                string done = _session.IsSectionComplete(s) ? "  done!" : "";
-                Shadowed(new Rect(12 * scale, y, 520 * scale, 20 * scale),
-                    $"{section.Name} ({section.Texture.ToString().ToLowerInvariant()}): {_session.CorrectCount(s)} / {_session.SectionPieceCount(s)}{done}",
-                    _small);
-                y += 20 * scale;
+                "Mouse and keyboard",
+                "WASD: move, mouse: look",
+                "Click: pick up / stick / set down / peel",
+                "Q / E: rotate the held sticker",
+                "Z / X, scroll, 1-5: switch held sticker",
+                "Hold right mouse: inspect",
+                "C: crouch / stand up",
+                "G: toss",
+                "Esc: pause",
+                "`: debug info"
+            };
+            string[] pad =
+            {
+                "Controller",
+                "Left stick: move, right stick: look",
+                "A or right trigger: pick up / stick / set down / peel",
+                "LB / RB: rotate the held sticker",
+                "D-pad left / right: switch held sticker",
+                "Hold left trigger: inspect (right stick tilts)",
+                "B or right stick click: crouch / stand up",
+                "X: toss",
+                "Start: pause / resume",
+                "Back: debug info"
+            };
+            float column = Mathf.Min(420 * scale, Screen.width * 0.45f), lineHeight = 22 * scale;
+            float left = Screen.width / 2f - column - 20 * scale, right = Screen.width / 2f + 20 * scale;
+            float y0 = top + 100 * scale;
+            for (int i = 0; i < keyboard.Length; i++)
+            {
+                GUIStyle style = i == 0 ? new GUIStyle(_label) { fontStyle = FontStyle.Bold } : _label;
+                Shadowed(new Rect(left, y0 + i * lineHeight, column, lineHeight), keyboard[i], style);
+                Shadowed(new Rect(right, y0 + i * lineHeight, column, lineHeight), pad[i], style);
             }
-            if (_showHelp)
+        }
+
+        void CountFrame()
+        {
+            float dt = Time.unscaledDeltaTime;
+            _fpsFrames++;
+            _fpsWindow += dt;
+            _worstInWindow = Mathf.Max(_worstInWindow, dt * 1000f);
+            if (_fpsWindow < 0.5f)
+                return;
+            _fps = _fpsFrames / _fpsWindow;
+            _worstFrameMs = _worstInWindow;
+            _fpsFrames = 0;
+            _fpsWindow = 0f;
+            _worstInWindow = 0f;
+        }
+
+        string _buildNumber;
+
+        /// <summary>The backtick (or Back) overlay: performance, the session and what the player is aiming at.</summary>
+        void DrawDebug(float scale)
+        {
+            _buildNumber ??= Resources.Load<TextAsset>("BuildNumber")?.text.Trim() ?? "?";
+            int correct = 0, misplaced = 0, loose = 0, held = 0, groups = 0;
+            foreach (Group group in _session.Groups)
             {
-                y += 8 * scale;
-                string[] lines = _padPlaying
-                    ? new[]
-                    {
-                        "Left stick move, right stick look",
-                        "A or right trigger: pick up / stick / set down / peel",
-                        "LB / RB: rotate the held sticker",
-                        "D-pad left / right: switch held sticker",
-                        "Hold left trigger: inspect (right stick to tilt)",
-                        "B or right stick click: crouch / stand up",
-                        "X: toss, Back: hide help, Start: pause"
-                    }
-                    : new[]
-                    {
-                        "WASD move, mouse look",
-                        "Click: pick up / stick / set down / peel",
-                        "Q / E: rotate the held sticker",
-                        "Z / X, scroll, 1-5: switch held sticker",
-                        "Hold right mouse: inspect (move mouse to tilt)",
-                        "C: crouch / stand up",
-                        "G: toss, H: hide help, Esc: free the mouse"
-                    };
-                foreach (string line in lines)
+                groups++;
+                switch (group.State)
                 {
-                    Shadowed(new Rect(12 * scale, y, 520 * scale, 20 * scale), line, _small);
-                    y += 19 * scale;
+                    case GroupState.Correct: correct += group.Pieces.Count; break;
+                    case GroupState.Misplaced: misplaced += group.Pieces.Count; break;
+                    case GroupState.Loose: loose += group.Pieces.Count; break;
+                    case GroupState.Held: held += group.Pieces.Count; break;
                 }
             }
+            int moving = FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Count(b => !b.isKinematic);
+            Vector3 at = _player.transform.position;
+            var lines = new List<string>
+            {
+                $"Build {_buildNumber}   Unity {Application.unityVersion}   {Application.platform}",
+                $"{_fps:F0} fps   {1000f / Mathf.Max(1f, _fps):F1} ms   worst {_worstFrameMs:F1} ms",
+                $"{Screen.width}x{Screen.height}   {SystemInfo.graphicsDeviceName}",
+                $"Managed memory {GC.GetTotalMemory(false) / (1024 * 1024)} MB   time {Time.realtimeSinceStartup:F0} s",
+                $"Scatter seed {_scatterSeed}   level seed {LevelSeed}",
+                $"Pieces {_session.Pieces.Count}: correct {correct}, misplaced {misplaced}, loose {loose}, held {held}   groups {groups}",
+                $"Physics bodies moving: {moving}",
+                $"Player ({at.x:F2}, {at.y:F2}, {at.z:F2})  yaw {_player.Yaw:F0}°  pitch {_player.Pitch:F0}°{(_player.Crouching ? "  crouching" : "")}",
+                $"Aim: {_target.Kind}" + (_target.Kind == TargetKind.Wall ? $" wall {_target.Wall} at {_target.AimMm} mm" : "") +
+                $"  {_target.DistanceMm} mm  group {_target.Group}",
+                $"Preview: {_preview.Kind}" + (_preview.HasPose ? $"  rot {_preview.Rotation}  offset {_preview.Offset}" : "") +
+                (_preview.Blockers.Length > 0 ? $"  blockers {string.Join(",", _preview.Blockers)}" : "") +
+                (_preview.JoinGroups.Length > 0 ? $"  joins {string.Join(",", _preview.JoinGroups)}" : ""),
+                $"Reticle: {_reticle}   hand {string.Join(",", _session.Hand)} (slot {_session.SelectedSlot})"
+            };
+            float lineHeight = 18 * scale, width = 640 * scale;
+            var rect = new Rect(Screen.width - width - 10 * scale, 40 * scale, width, lines.Count * lineHeight + 12 * scale);
+            GUI.color = new Color(0, 0, 0, 0.6f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            for (int i = 0; i < lines.Count; i++)
+                GUI.Label(new Rect(rect.x + 8 * scale, rect.y + 6 * scale + i * lineHeight, width, lineHeight), lines[i], _small);
         }
 
         // ------------------------------------------------------------------ scripted setups (screenshots)
@@ -786,6 +959,27 @@ namespace StickerGame.Game
                         break;
                     case "toss":
                         game.StartCoroutine(TossOntoTheFloor(game));
+                        break;
+                    case "blocked-join":
+                        BlockedJoin(game);
+                        break;
+                    case "curl":
+                        Curled(game);
+                        break;
+                    case "window":
+                        game._player.SetPose(new Vector3(game._room.Width - 2.2f, 0f, game._room.Depth / 2 - 0.4f), 0f, 0f);
+                        game._player.LookAt(new Vector3(game._room.Width, 2.1f, game._room.Depth / 2));
+                        break;
+                    case "paused":
+                        game._scriptedPause = true;
+                        break;
+                    case "debug":
+                        AimHeldAtOwnSpot(game, wall: 2, offset: Vector2.zero);
+                        game._showDebug = true;
+                        break;
+                    case "floor":
+                        game._player.SetPose(new Vector3(3.0f, 0f, 1.2f), 0f, 0f);
+                        game._player.LookAt(new Vector3(2.6f, 0f, 2.0f));
                         break;
                     default:
                         throw new ArgumentException($"Unknown scenario {name}.");
@@ -1043,6 +1237,84 @@ namespace StickerGame.Game
                 Face(game, 1, new Vector2(aim.X + 0.5f, aim.Y + 0.5f), 0.9f);
             }
 
+            /// <summary>
+            /// Holding a piece whose spot next to a misplaced neighbour is partly covered by another sticker: the ghost
+            /// snaps there in red and the sticker in the way glows red.
+            /// </summary>
+            static void BlockedJoin(GameController game)
+            {
+                Session session = game._session;
+                WallSpec wall = session.Walls[1];
+                foreach (Piece a in TestablePieces(game, 1).Where(p => p.Centroid.X > 40 && p.Centroid.X < wall.Width - 40).ToList())
+                {
+                    Piece b = a.Neighbors.Select(n => session.Pieces[n]).FirstOrDefault(n => session.GroupOfPiece(n.Id).State == GroupState.Loose);
+                    if (b == null || session.GroupOfPiece(a.Id).State != GroupState.Loose)
+                        continue;
+                    Hold(game, a, rotation: 0);
+                    Int2 shift = Spots(wall).Select(spot => spot - a.Centroid).FirstOrDefault(sh =>
+                        sh.DistanceSquared(Int2.Zero) > 400 &&
+                        session.PreviewPlacement(1, session.CenterMm(a.Centroid + sh), 1000).Kind == PlacementKind.Misplaced &&
+                        b.Cells.All(c => wall.IsMural(c + sh) && session.PieceAt(1, session.CenterMm(c + sh)) < 0));
+                    if (shift == Int2.Zero || !session.Place(1, session.CenterMm(a.Centroid + shift), 1000))
+                    {
+                        session.Release();
+                        game.ProcessEvents();
+                        continue;
+                    }
+                    game.ProcessEvents();
+                    // Something turned so it can't join, stuck over part of b's spot.
+                    foreach (Piece c in TestablePieces(game, 3).Take(60).ToList())
+                    {
+                        Hold(game, c, rotation: 1);
+                        foreach (Int2 cell in b.Cells.Skip(b.Cells.Length / 2))
+                            if (session.Place(1, session.CenterMm(cell + shift) + new Int2(30, 0), 1000))
+                            {
+                                game.ProcessEvents();
+                                Hold(game, b, rotation: 0);
+                                Int2 aim = b.Centroid + shift;
+                                Face(game, 1, new Vector2(aim.X + 0.5f, aim.Y + 0.5f), 0.9f);
+                                return;
+                            }
+                        session.Release();
+                        game.ProcessEvents();
+                    }
+                }
+                throw new InvalidOperationException("No blocked join set up.");
+            }
+
+            /// <summary>Misplaced stickers and a misplaced pair on the west wall, seen at a slant so their curl shows.</summary>
+            static void Curled(GameController game)
+            {
+                Session session = game._session;
+                WallSpec wall = session.Walls[1];
+                Piece a = TestablePieces(game, 1).First(p => p.Neighbors.Any(n => session.GroupOfPiece(n).State == GroupState.Loose));
+                Piece b = session.Pieces[a.Neighbors.First(n => session.GroupOfPiece(n).State == GroupState.Loose)];
+                Hold(game, a, rotation: 0);
+                var at = new Int2(120, 30);
+                Int2 shift = at - a.Centroid;
+                session.Place(1, session.CenterMm(a.Centroid + shift), 1000);
+                game.ProcessEvents();
+                Hold(game, b, rotation: 0);
+                session.Place(1, session.CenterMm(b.Centroid + shift), 1000);
+                game.ProcessEvents();
+                var spots = new[] { new Int2(150, 45), new Int2(175, 22), new Int2(95, 48), new Int2(200, 40), new Int2(80, 18) };
+                IEnumerator<Piece> loose = TestablePieces(game, 2).Where(p => p.Cells.Length > 25).GetEnumerator();
+                foreach (Int2 spot in spots)
+                {
+                    loose.MoveNext();
+                    Hold(game, loose.Current, rotation: spot.X % 4);
+                    if (!session.Place(1, session.CenterMm(spot), 1000))
+                        session.Release();
+                    game.ProcessEvents();
+                }
+                Transform frame = game._room.WallFrames[1];
+                Vector3 look = frame.TransformPoint(150 * game._cell, 35 * game._cell, 0f);
+                Vector3 stand = frame.TransformPoint(70 * game._cell, 0f, -0.55f);
+                stand.y = 0f;
+                game._player.SetPose(stand, 0f, 0f);
+                game._player.LookAt(look);
+            }
+
             static void Inspect(GameController game)
             {
                 Hold(game, LoosePieceNear(game, 2, new Vector2(0.3f, 0.6f)), rotation: 0);
@@ -1100,5 +1372,6 @@ namespace StickerGame.Game
         }
 
         bool _scriptedInspect;
+        bool _scriptedPause;
     }
 }

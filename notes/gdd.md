@@ -52,8 +52,10 @@ No failure, no timer, no score, no pressure.
   can keep looking up (even at the ceiling) and still stick it at the top. Only the outer rectangle does this;
   furniture, the window and other stickers still just block.
 - **Correct placement** is permanent: the piece is flush with the wall and can't be removed.
-- **Misplaced** pieces have **curled-up edges** (not flush), signalling they're wrong. They can be peeled off and
-  moved again.
+- **Misplaced** pieces **curl up at their tips** (not flush), signalling they're wrong. They can be peeled off and
+  moved again. The curl runs along the piece's (or group's) long axis: flat in the middle, then from a peel front
+  the flap bends up ever more steeply, to about **80°** off the wall at each tip (angle ∝ (distance past the front)^1.6;
+  the flap is the outer 45% of each half-length, at most 4.5 cm, so long groups lift only their ends).
 
 ### Snap hint
 
@@ -66,8 +68,10 @@ While aiming a held piece/group at the wall, a snap preview shows when all of th
   never snaps or hints, so guessing isn't rewarded; the finished part grows outward from the anchors.
 
 Together these make sweeping the walls with a piece impractical. If the target spot is blocked by a misplaced
-sticker, the preview still shows at the snapped position but **red** ("can't place here"). The same tolerance applies
-to snapping onto a misplaced group (below).
+sticker, the preview still shows at the snapped position but **red** ("can't place here"), and the stickers in the
+way **flash amber**, so the player knows what to peel off. The same tolerance applies to snapping onto a misplaced
+group (below), and so does the blocked preview: a join spot that's in the way still shows (unless the group would be
+too big).
 
 ### Groups
 
@@ -103,6 +107,22 @@ to snapping onto a misplaced group (below).
 | Scroll, Z / X, 1–5 | cycle held items (Z/X = left/right) |
 | Right click (hold) | inspect: bring the held piece close; mouse tilts it |
 | G | toss held item a little forward |
+| C | crouch / stand up |
+| Esc | pause (controller: Start pauses and resumes) |
+| ` (backtick) | debug overlay (controller: Back) |
+
+### HUD
+
+- The **crosshair** says what a click would do, without text: a dot (nothing), a breathing ring (pick up / peel), a
+  ring with ticks (stick here), a green popping ring (snaps into place), red ring with a slash (can't go here), amber
+  ring with a slash (hands full), a dashed ring with corners closing in (too far: step closer), an arrow pointing down
+  at the dot (set it down here). The ghost on the wall shows where it would go.
+- Top left: **pieces left** (not yet in their own spot), one total for the room. Finishing a section still announces
+  it.
+- The **controls** show only on the pause screen (mouse and keyboard beside controller).
+- A **debug overlay** (backtick) shows frame rate, build, seeds, piece states, the player's position, and what the aim
+  and placement preview are.
+- **Sound effects** for every verb and outcome (see notes/audio.md); no music yet.
 
 ## Cutting
 

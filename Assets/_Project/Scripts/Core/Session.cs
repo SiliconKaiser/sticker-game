@@ -15,7 +15,10 @@ namespace StickerGame.Core
         Join,
         /// <summary>Snaps into its own spot.</summary>
         Correct,
-        /// <summary>The aim found its own spot, but a misplaced sticker is in the way.</summary>
+        /// <summary>
+        /// The aim found its own spot (or the spot next to misplaced pieces it belongs with), but something is in the
+        /// way: PlacementPreview.Blockers lists the stuck groups that overlap it.
+        /// </summary>
         Blocked,
         /// <summary>Overlaps stickers or leaves open wall (past the wall's ends, onto furniture or a window).</summary>
         Invalid
@@ -30,15 +33,18 @@ namespace StickerGame.Core
         public readonly Int2 Offset;
         /// <summary>For Join: the groups it merges with; the first one survives.</summary>
         public readonly int[] JoinGroups;
+        /// <summary>For Blocked: the stuck groups in the way (empty when only the wall's edge, furniture or a window is).</summary>
+        public readonly int[] Blockers;
 
         public PlacementPreview(PlacementKind kind, int wall = -1, int rotation = 0, Int2 offset = default,
-            int[] joinGroups = null)
+            int[] joinGroups = null, int[] blockers = null)
         {
             Kind = kind;
             Wall = wall;
             Rotation = rotation;
             Offset = offset;
             JoinGroups = joinGroups ?? Array.Empty<int>();
+            Blockers = blockers ?? Array.Empty<int>();
         }
 
         public bool CanPlace => Kind == PlacementKind.Misplaced || Kind == PlacementKind.Join ||
@@ -425,7 +431,8 @@ namespace StickerGame.Core
         /// What sticking the selected item at <paramref name="aim"/> (the wall point under the crosshair, in wall mm,
         /// where the item's centroid goes) would do. Snaps to the item's own spot or to misplaced groups it belongs
         /// next to when the aim is within half a piece width and the rotation matches; otherwise it sticks exactly
-        /// where aimed. The own spot only counts once the item would touch a correctly placed piece, so a lucky
+        /// where aimed. A snap spot that something is in the way of is still shown (Blocked, with what's in the way), so
+        /// the player learns the spot and what to move. The own spot only counts once the item would touch a correctly placed piece, so a lucky
         /// guess in open wall isn't rewarded (nor told it's the spot). An aim that would put part of the item past the
         /// edge of the wall's area (its outer rectangle: the wall's ends, the free wall's top and bottom) is first moved
         /// back just far enough to keep it inside, so aiming past an edge pins the item to it; nothing else is moved for
@@ -452,7 +459,7 @@ namespace StickerGame.Core
             {
                 return Fits(held, wall, 0, Int2.Zero) == Fit.Ok
                     ? new PlacementPreview(PlacementKind.Correct, wall, 0, Int2.Zero)
-                    : new PlacementPreview(PlacementKind.Blocked, wall, 0, Int2.Zero);
+                    : new PlacementPreview(PlacementKind.Blocked, wall, 0, Int2.Zero, blockers: Blockers(held, wall, 0, Int2.Zero));
             }
 
             // Next to a misplaced group it belongs with.
@@ -470,7 +477,7 @@ namespace StickerGame.Core
                     nearestDistance = d;
                 }
             }
-            if (nearest != null && Fits(held, wall, rotation, nearest.Offset) == Fit.Ok)
+            if (nearest != null)
             {
                 var joins = new List<int> { nearest.Id };
                 foreach (Group other in _groups)
@@ -478,8 +485,12 @@ namespace StickerGame.Core
                         other.Wall == wall && other.Rotation == rotation && other.Offset == nearest.Offset &&
                         AreAdjacent(held, other))
                         joins.Add(other.Id);
+                // Too big a group never joins; a join spot that's in the way is shown, like a blocked own spot.
                 if (FitsSizeLimit(held, joins))
-                    return new PlacementPreview(PlacementKind.Join, wall, rotation, nearest.Offset, joins.ToArray());
+                    return Fits(held, wall, rotation, nearest.Offset) == Fit.Ok
+                        ? new PlacementPreview(PlacementKind.Join, wall, rotation, nearest.Offset, joins.ToArray())
+                        : new PlacementPreview(PlacementKind.Blocked, wall, rotation, nearest.Offset,
+                            blockers: Blockers(held, wall, rotation, nearest.Offset));
             }
 
             // Exactly where aimed.
@@ -686,6 +697,35 @@ namespace StickerGame.Core
                 }
             }
             return Fit.Ok;
+        }
+
+        /// <summary>The stuck groups (sorted ids) with a cell overlapping the group posed this way.</summary>
+        int[] Blockers(Group group, int wall, int rotation, Int2 offset)
+        {
+            WallArea area = _areas[wall];
+            int cellMm = _config.CellMm;
+            var found = new SortedSet<int>();
+            foreach (int pieceId in group.Pieces)
+            foreach (Int2 cell in _pieces[pieceId].Cells)
+            {
+                Int2 center = PosedCenter(cell, rotation, offset);
+                CoveredCells(center, out int x0, out int y0, out int x1, out int y1);
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (!area.InBounds(x, y))
+                        continue;
+                    List<StuckCell> cover = _cover[wall][area.Index(x, y)];
+                    if (cover == null)
+                        continue;
+                    foreach (StuckCell stuck in cover)
+                        if (Math.Abs(stuck.Center.X - center.X) < cellMm && Math.Abs(stuck.Center.Y - center.Y) < cellMm)
+                            found.Add(_groupOfPiece[stuck.PieceId]);
+                }
+            }
+            var ids = new int[found.Count];
+            found.CopyTo(ids);
+            return ids;
         }
 
         static int FloorDivide(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);

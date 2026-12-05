@@ -21,8 +21,9 @@ namespace StickerGame.Game
         public readonly InputAction Toss = new InputAction("Toss", InputActionType.Button, "<Keyboard>/g");
         /// <summary>Toggles crouching. Not Ctrl: Ctrl+W closes the browser tab in the web build.</summary>
         public readonly InputAction Crouch = new InputAction("Crouch", InputActionType.Button, "<Keyboard>/c");
-        public readonly InputAction Help = new InputAction("Help", InputActionType.Button, "<Keyboard>/h");
-        /// <summary>Frees the mouse, or pauses a controller player.</summary>
+        /// <summary>Shows or hides the debug overlay.</summary>
+        public readonly InputAction Debug = new InputAction("Debug", InputActionType.Button, "<Keyboard>/backquote");
+        /// <summary>Pauses (freeing the mouse); on a controller, Start also resumes.</summary>
         public readonly InputAction Release = new InputAction("Release cursor", InputActionType.Button, "<Keyboard>/escape");
         public readonly InputAction[] Slots = new InputAction[5];
 
@@ -45,7 +46,7 @@ namespace StickerGame.Game
             Toss.AddBinding("<Gamepad>/buttonWest");
             Crouch.AddBinding("<Gamepad>/buttonEast");
             Crouch.AddBinding("<Gamepad>/rightStickPress");
-            Help.AddBinding("<Gamepad>/select");
+            Debug.AddBinding("<Gamepad>/select");
             Release.AddBinding("<Gamepad>/start");
             for (int i = 0; i < Slots.Length; i++)
                 Slots[i] = new InputAction($"Slot {i + 1}", InputActionType.Button, $"<Keyboard>/{i + 1}");
@@ -73,7 +74,7 @@ namespace StickerGame.Game
             yield return Scroll;
             yield return Toss;
             yield return Crouch;
-            yield return Help;
+            yield return Debug;
             yield return Release;
             foreach (InputAction slot in Slots)
                 yield return slot;
@@ -120,7 +121,9 @@ namespace StickerGame.Game
             cameraGo.transform.localPosition = new Vector3(0f, EyeHeight, 0f);
             rig.Camera = cameraGo.AddComponent<Camera>();
             rig.Camera.fieldOfView = 70f;
-            rig.Camera.nearClipPlane = 0.03f;
+            // As far out as the hand allows (held stickers are 0.4 m or more away; the body keeps 0.22 m from walls):
+            // depth precision near the floor and walls depends on it, and stickers sit only 1 mm off them.
+            rig.Camera.nearClipPlane = 0.1f;
             rig.Camera.farClipPlane = 30f;
             rig.Camera.clearFlags = CameraClearFlags.SolidColor;
             rig.Camera.backgroundColor = new Color(0.1f, 0.1f, 0.12f);

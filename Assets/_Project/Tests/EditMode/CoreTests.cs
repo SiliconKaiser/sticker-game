@@ -339,7 +339,9 @@ namespace StickerGame.Tests
             Assert.AreEqual(GroupState.Misplaced, session.GroupOfPiece(blocker.Id).State);
 
             TestLevels.Hold(session, target, rotation: 0);
-            Assert.AreEqual(PlacementKind.Blocked, session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000).Kind);
+            PlacementPreview blocked = session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000);
+            Assert.AreEqual(PlacementKind.Blocked, blocked.Kind);
+            CollectionAssert.AreEqual(new[] { session.GroupOfPiece(blocker.Id).Id }, blocked.Blockers, "it says what's in the way");
             Assert.IsFalse(session.Place(0, session.CenterMm(target.Centroid), 1000));
 
             // Peel the blocker off and the spot is free again.
@@ -435,6 +437,52 @@ namespace StickerGame.Tests
             Assert.AreEqual(GroupState.Correct, group.State);
             Assert.AreEqual(a.Id, session.PieceAt(0, session.CenterMm(a.Cells[0])));
             Assert.AreEqual(b.Id, session.PieceAt(0, session.CenterMm(b.Cells[0])));
+        }
+
+        [Test]
+        public void AJoinSpotThatIsInTheWayStillShowsAndSaysWhatBlocksIt()
+        {
+            Session session = TestLevels.Room();
+            (Piece a, Piece b, Int2 shift) = TestLevels.NeighborPairWithFreeShift(session, 0);
+            TestLevels.Hold(session, a, rotation: 0);
+            Assert.IsTrue(session.Place(0, session.CenterMm(a.Centroid + shift), 1000));
+            Group pair = session.GroupOfPiece(a.Id);
+
+            // Another sticker, turned so it can't join them, stuck over part of b's spot next to a.
+            bool Covered() => b.Cells.Any(c => session.PieceAt(0, session.CenterMm(c + shift)) >= 0);
+            Group blocker = null;
+            foreach (Piece c in TestLevels.LoosePieces(session, 1).Take(40))
+            {
+                TestLevels.Hold(session, c, rotation: 1);
+                foreach (Int2 cell in b.Cells)
+                    if (session.Place(0, session.CenterMm(cell + shift), 1000))
+                    {
+                        if (Covered())
+                        {
+                            blocker = session.GroupOfPiece(c.Id);
+                            break;
+                        }
+                        Assert.IsTrue(session.Peel(session.GroupOfPiece(c.Id).Id));
+                    }
+                if (blocker != null)
+                    break;
+                session.Release();
+            }
+            Assert.IsNotNull(blocker, "no sticker fits over b's spot");
+
+            TestLevels.Hold(session, b, rotation: 0);
+            Int2 aim = session.CenterMm(b.Centroid + shift) + new Int2(15, -10);
+            PlacementPreview preview = session.PreviewPlacement(0, aim, 1000);
+            Assert.AreEqual(PlacementKind.Blocked, preview.Kind, "the spot shows even though it's taken");
+            Assert.AreEqual(pair.Offset, preview.Offset, "the ghost snaps to the spot next to a");
+            CollectionAssert.AreEqual(new[] { blocker.Id }, preview.Blockers);
+            Assert.IsFalse(session.Place(0, aim, 1000));
+
+            // Peeling the blocker off lets it join.
+            session.SelectSlot(0);
+            Assert.IsTrue(session.Peel(blocker.Id));
+            session.SelectSlot(0);
+            Assert.AreEqual(PlacementKind.Join, session.PreviewPlacement(0, aim, 1000).Kind);
         }
 
         [Test]

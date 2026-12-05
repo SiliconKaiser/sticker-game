@@ -16,6 +16,8 @@ namespace StickerGame.Game
         public Material Material;
         /// <summary>A soft shadow on the wall, shown while the piece is misplaced.</summary>
         public GameObject Shadow;
+        /// <summary>Its mesh curled with its group while misplaced (rebuilt when the group changes); null otherwise.</summary>
+        public Mesh CurledMesh;
         public GroupView Group;
     }
 
@@ -119,7 +121,7 @@ namespace StickerGame.Game
             view.PieceId = piece.Id;
             view.Art = art;
             view.Filter = go.AddComponent<MeshFilter>();
-            view.Filter.sharedMesh = art.Curled;
+            view.Filter.sharedMesh = art.Flat;
             view.Renderer = go.AddComponent<MeshRenderer>();
             view.Material = Materials.Sticker(art.Texture, _session.Sections[piece.Section].Texture);
             view.Renderer.sharedMaterial = view.Material;
@@ -163,6 +165,7 @@ namespace StickerGame.Game
                 throw new InvalidOperationException($"Group {groupId} is {group.State}, not on a wall.");
             GroupView view = Get(groupId);
             bool correct = group.State == GroupState.Correct;
+            Curl curl = correct ? null : new Curl(CellCenters(group), _cell);
             view.MakeKinematic();
             view.Root.SetActive(true);
             view.Transform.SetParent(_room.WallFrames[group.Wall], false);
@@ -173,13 +176,67 @@ namespace StickerGame.Game
             Vector3 shadowOffset = Quaternion.Euler(0f, 0f, -90f * group.Rotation) * ShadowOffset;
             foreach (PieceView piece in view.Pieces)
             {
-                piece.Filter.sharedMesh = correct ? piece.Art.Flat : piece.Art.Curled;
+                SetCurled(piece, curl);
                 piece.Collider.enabled = true;
                 piece.Collider.isTrigger = true;
                 piece.Shadow.SetActive(!correct);
                 piece.Shadow.transform.localPosition = shadowOffset;
             }
         }
+
+        /// <summary>A group's cell centres, in mural meters.</summary>
+        List<Vector2> CellCenters(Group group)
+        {
+            var centers = new List<Vector2>();
+            foreach (int pieceId in group.Pieces)
+            foreach (Int2 c in _session.Pieces[pieceId].Cells)
+                centers.Add(new Vector2(c.X + 0.5f, c.Y + 0.5f) * _cell);
+            return centers;
+        }
+
+        /// <summary>Shows a piece curled (with its group's curl) or, with no curl, flat.</summary>
+        static void SetCurled(PieceView piece, Curl curl)
+        {
+            if (piece.CurledMesh != null)
+            {
+                UnityEngine.Object.Destroy(piece.CurledMesh);
+                piece.CurledMesh = null;
+            }
+            if (curl != null)
+                piece.CurledMesh = piece.Art.Curled(piece.PieceId, curl);
+            piece.Filter.sharedMesh = curl != null ? piece.CurledMesh : piece.Art.Flat;
+        }
+
+        /// <summary>
+        /// The highest top of other stickers' colliders under any of a group's (within 5 cm of where it is now), or
+        /// <paramref name="surface"/> when nothing is: laying it at that height plus HalfThickness rests it on them.
+        /// </summary>
+        public float TopOfStickersUnder(int groupId, float surface)
+        {
+            Physics.SyncTransforms();
+            GroupView view = Get(groupId);
+            float top = surface;
+            foreach (PieceView piece in view.Pieces)
+            {
+                Transform t = piece.transform;
+                Vector3 half = Vector3.Scale(piece.Collider.size, t.lossyScale) / 2f;
+                half.z = 0.05f; // flat, so local z is vertical
+                foreach (Collider other in Physics.OverlapBox(t.TransformPoint(piece.Collider.center), half, t.rotation, ~0,
+                             QueryTriggerInteraction.Ignore))
+                    if (other.TryGetComponent(out PieceView below) && below.Group != view)
+                        top = Mathf.Max(top, other.bounds.max.y);
+            }
+            return top;
+        }
+
+        /// <summary>Tints groups' stickers (a colour; alpha is the strength), e.g. red for what blocks a spot.</summary>
+        public void Highlight(int groupId, Color color)
+        {
+            foreach (PieceView piece in Get(groupId).Pieces)
+                piece.Material.SetColor(HighlightId, color);
+        }
+
+        static readonly int HighlightId = Shader.PropertyToID("_Highlight");
 
         /// <summary>Where a group's centroid cell centre sits in its wall frame for a pose (offset in wall mm).</summary>
         public Vector3 WallLocal(Int2 centroid, int rotation, Int2 offset, float lift)
@@ -195,13 +252,13 @@ namespace StickerGame.Game
             view.Transform.SetParent(hand, true);
             foreach (PieceView piece in view.Pieces)
             {
-                piece.Filter.sharedMesh = piece.Art.Loose;
+                SetCurled(piece, null);
                 piece.Collider.enabled = false;
                 piece.Shadow.SetActive(false);
             }
         }
 
-        /// <summary>Lays a loose group flat, face up, at a point.</summary>
+        /// <summary>Lays a loose group flat, face up, at a point (the middle of its 2 mm thickness).</summary>
         public void LayFlat(int groupId, Vector3 position, float yaw)
         {
             GroupView view = Get(groupId);
@@ -233,7 +290,7 @@ namespace StickerGame.Game
         {
             foreach (PieceView piece in view.Pieces)
             {
-                piece.Filter.sharedMesh = piece.Art.Loose;
+                SetCurled(piece, null);
                 piece.Collider.enabled = true;
                 piece.Collider.isTrigger = false;
                 piece.Shadow.SetActive(false);
@@ -258,17 +315,30 @@ namespace StickerGame.Game
         }
     }
 
-    /// <summary>Makes a tossed group kinematic again once it has come to rest.</summary>
+    /// <summary>Makes a tossed group kinematic again once it has come to rest; reports its first landing.</summary>
     public sealed class SettleWatcher : MonoBehaviour
     {
+        /// <summary>A tossed sticker first hit something: where, and how fast (m/s).</summary>
+        public static event Action<Vector3, float> Landed;
+
         float _started;
         Rigidbody _body;
+        bool _landed;
 
         public void Restart()
         {
             _started = Time.time;
             _body = GetComponent<Rigidbody>();
+            _landed = false;
             enabled = true;
+        }
+
+        void OnCollisionEnter(Collision collision)
+        {
+            if (_landed || _body.isKinematic)
+                return;
+            _landed = true;
+            Landed?.Invoke(collision.GetContact(0).point, collision.relativeVelocity.magnitude);
         }
 
         void FixedUpdate()

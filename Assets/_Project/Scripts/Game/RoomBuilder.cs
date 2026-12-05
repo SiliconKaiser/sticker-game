@@ -211,25 +211,33 @@ namespace StickerGame.Game
                 new Vector3(Thickness, yHigh - yLow, zHigh - zLow), material).AddComponent<WallSurface>().Wall = 3;
         }
 
+        /// <summary>
+        /// The window in the east wall's opening: sky at the back, glazing bars, a sill, and a frame lining the opening.
+        /// No two parts share a face plane with each other or with the wall (coplanar faces flicker): the lining sits
+        /// inside the opening and stands 2 mm proud of the wall, the bars and lining stop short of the sky.
+        /// </summary>
         void BuildWindow(float zLow, float zHigh, float yLow, float yHigh)
         {
+            const float Lining = 0.01f, Proud = 0.002f;
             var parts = new List<GameObject>();
             Material frame = Materials.Solid(Color.white, 0.4f);
             float zMid = (zLow + zHigh) / 2, yMid = (yLow + yHigh) / 2;
-            parts.Add(Box("Window sky", new Vector3(Width + Thickness * 0.8f, yMid, zMid),
+            float liningDepth = Thickness * 0.8f + Proud, liningX = Width - Proud + liningDepth / 2;
+            parts.Add(Box("Window sky", new Vector3(Width + Thickness * 0.9f, yMid, zMid),
                 new Vector3(0.01f, yHigh - yLow, zHigh - zLow), Materials.Solid(new Color(0.55f, 0.78f, 1f), 0f, 1.4f)));
             parts.Add(Box("Window sill", new Vector3(Width + 0.02f, yLow - 0.01f, zMid), new Vector3(0.14f, 0.03f, zHigh - zLow + 0.1f),
                 frame));
-            parts.Add(Box("Window bar vertical", new Vector3(Width + Thickness * 0.6f, yMid, zMid),
-                new Vector3(0.03f, yHigh - yLow, 0.04f), frame));
-            parts.Add(Box("Window bar horizontal", new Vector3(Width + Thickness * 0.6f, yMid, zMid),
-                new Vector3(0.03f, 0.04f, zHigh - zLow), frame));
-            parts.Add(Box("Window reveal top", new Vector3(Width + Thickness / 2, yHigh + 0.005f, zMid),
-                new Vector3(Thickness, 0.01f, zHigh - zLow), frame));
-            parts.Add(Box("Window reveal left", new Vector3(Width + Thickness / 2, yMid, zHigh + 0.005f),
-                new Vector3(Thickness, yHigh - yLow, 0.01f), frame));
-            parts.Add(Box("Window reveal right", new Vector3(Width + Thickness / 2, yMid, zLow - 0.005f),
-                new Vector3(Thickness, yHigh - yLow, 0.01f), frame));
+            // The bars cross with their faces 1 mm apart.
+            parts.Add(Box("Window bar vertical", new Vector3(Width + Thickness * 0.6f, (yLow + yHigh - Lining) / 2, zMid),
+                new Vector3(0.03f, yHigh - yLow - Lining, 0.04f), frame));
+            parts.Add(Box("Window bar horizontal", new Vector3(Width + Thickness * 0.6f + 0.001f, yMid, zMid),
+                new Vector3(0.028f, 0.04f, zHigh - zLow - 2 * Lining), frame));
+            parts.Add(Box("Window lining top", new Vector3(liningX, yHigh - Lining / 2, zMid),
+                new Vector3(liningDepth, Lining, zHigh - zLow), frame));
+            parts.Add(Box("Window lining left", new Vector3(liningX, (yLow + yHigh - Lining) / 2, zHigh - Lining / 2),
+                new Vector3(liningDepth, yHigh - yLow - Lining, Lining), frame));
+            parts.Add(Box("Window lining right", new Vector3(liningX, (yLow + yHigh - Lining) / 2, zLow + Lining / 2),
+                new Vector3(liningDepth, yHigh - yLow - Lining, Lining), frame));
             foreach (GameObject part in parts)
                 part.AddComponent<PastWallEdge>();
         }
