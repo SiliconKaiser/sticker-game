@@ -48,8 +48,12 @@ namespace StickerGame.Game
         static readonly Quaternion StackBelowRotation = Quaternion.Euler(52f, -12f, 0f);
         /// <summary>A dropped item starts this far out along the view (closer if something's right in front).</summary>
         const float DropDistance = 0.4f;
-        /// <summary>The intro: how long it lasts, and how far the view turns (from the left, a little higher) to the start view.</summary>
-        const float IntroLength = 7f;
+        /// <summary>
+        /// The title screen: how long its animation lasts, when Play shows, and how far the view turns (from the left, a
+        /// little higher) to the start view.
+        /// </summary>
+        const float IntroLength = 6f;
+        const float PlayAppearsAt = 4.5f;
         const float IntroYaw = -30f, IntroPitch = -6f;
 
         enum TargetKind
@@ -112,7 +116,7 @@ namespace StickerGame.Game
         /// <summary>Seconds into the intro; negative when it isn't showing.</summary>
         float _introTime = -1f;
         float _introYaw, _introPitch;
-        GUIStyle _introTitle, _introTagline;
+        GUIStyle _introTitle, _introTagline, _introPlay;
         float _handFlashUntil;
         bool _showDebug;
         float _fpsWindow, _fps, _worstFrameMs, _worstInWindow;
@@ -423,7 +427,6 @@ namespace StickerGame.Game
         void Resume(bool pad)
         {
             _menu.Close();
-            _menu.Started = true;
             Time.timeScale = 1f;
             if (pad)
             {
@@ -450,11 +453,12 @@ namespace StickerGame.Game
             _mixer.SetVolumes(_settings.MusicVolume, _settings.EffectsVolume);
         }
 
-        // ------------------------------------------------------------------ intro
+        // ------------------------------------------------------------------ title
 
         /// <summary>
-        /// The title sequence before the first menu: the room fades in from black while the view drifts slowly round to
-        /// the start view, and the title and tagline fade in and out. Any key, click or button skips it.
+        /// The title screen before play: the room fades in from black while the view drifts slowly round to the start
+        /// view, the title (in Italianno) and tagline fade in, then a Play button shows in the bottom-right corner and
+        /// everything stays until it's pressed. Any key, click or button before then skips straight to that.
         /// </summary>
         void StartIntro()
         {
@@ -466,20 +470,34 @@ namespace StickerGame.Game
             UpdateIntroView();
         }
 
+        bool PlayShowing => _introTime >= PlayAppearsAt;
+
         void UpdateIntro()
         {
             _introTime += Time.deltaTime;
             UpdateIntroView();
-            bool skipped = !_scripted && _introTime > 0.3f &&
-                           (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
-                            Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame ||
-                            Gamepad.current != null && PadTouched(Gamepad.current));
-            if (_introTime < IntroLength && !skipped)
+            if (_scripted)
                 return;
+            Cursor.visible = PlayShowing;
+            bool pad = Gamepad.current != null && PadTouched(Gamepad.current);
+            bool anything = pad || Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
+                            Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+            if (!PlayShowing)
+            {
+                if (_introTime > 0.3f && anything)
+                    _introTime = IntroLength; // straight to the finished title, Play showing
+                return;
+            }
+            // The mouse presses Play in OnGUI (it needs the button's rect); keys and buttons press it here.
+            if (_controls.Submit.WasPressedThisFrame() || _controls.Pause.WasPressedThisFrame() && pad)
+                BeginPlay(pad);
+        }
+
+        void BeginPlay(bool pad)
+        {
             _introTime = -1f;
             _player.SetLook(_introYaw, _introPitch);
-            if (!_scripted)
-                OpenMenu(silent: true);
+            Resume(pad);
         }
 
         void UpdateIntroView()
@@ -493,38 +511,66 @@ namespace StickerGame.Game
 
         void DrawIntro(float scale)
         {
-            if (_introTitle == null || _introTitle.fontSize != Mathf.RoundToInt(56f * scale))
+            if (_introTitle == null || _introTitle.fontSize != Mathf.RoundToInt(120f * scale))
             {
+                Font font = Resources.Load<Font>("Fonts/Italianno-Regular")
+                            ?? throw new InvalidOperationException("Missing Resources/Fonts/Italianno-Regular.ttf.");
                 _introTitle = new GUIStyle(GUI.skin.label)
                 {
-                    fontSize = Mathf.RoundToInt(56f * scale), alignment = TextAnchor.MiddleCenter, wordWrap = false
+                    font = font, fontSize = Mathf.RoundToInt(120f * scale), alignment = TextAnchor.MiddleCenter,
+                    wordWrap = false, clipping = TextClipping.Overflow
                 };
                 _introTitle.normal.textColor = Color.white;
-                _introTagline = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(19f * scale), fontStyle = FontStyle.Italic };
+                _introTagline = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(44f * scale) };
+                _introPlay = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(72f * scale) };
             }
-            // Black lifts over the first two seconds; at the end the room dims to the menu's veil, so the menu takes over smoothly.
+            // Black lifts over the first two seconds; then the room dims a little behind the title, and stays so.
             float black = 1f - IntroRamp(0.2f, 2.4f);
-            float veil = Mathf.Max(black, 0.55f * IntroRamp(IntroLength - 1.2f, IntroLength));
+            float veil = Mathf.Max(black, 0.3f * IntroRamp(PlayAppearsAt - 1f, IntroLength));
             GUI.color = new Color(0f, 0f, 0f, veil);
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
 
-            float fadeOut = 1f - IntroRamp(IntroLength - 1.6f, IntroLength - 0.5f);
-            float title = IntroRamp(1.0f, 2.8f) * fadeOut;
+            float title = IntroRamp(1.0f, 2.8f);
             float line = IntroRamp(2.0f, 3.6f);
-            float tagline = IntroRamp(2.8f, 4.2f) * fadeOut;
-            float middle = Screen.height * 0.44f;
-            var titleRect = new Rect(0, middle - 50f * scale, Screen.width, 80f * scale);
-            GUI.color = new Color(0f, 0f, 0f, 0.35f * title);
-            GUI.Label(new Rect(titleRect.x + 2f * scale, titleRect.y + 2f * scale, titleRect.width, titleRect.height), Title, _introTitle);
-            GUI.color = new Color(1f, 0.97f, 0.9f, title);
-            GUI.Label(titleRect, Title, _introTitle);
-            float lineWidth = 220f * scale * line;
-            GUI.color = new Color(1f, 0.85f, 0.55f, 0.8f * fadeOut * line);
-            GUI.DrawTexture(new Rect((Screen.width - lineWidth) / 2f, middle + 38f * scale, lineWidth, Mathf.Max(1f, 1.5f * scale)),
+            float tagline = IntroRamp(2.8f, 4.2f);
+            float middle = Screen.height * 0.42f;
+            var titleRect = new Rect(0, middle - 80f * scale, Screen.width, 140f * scale);
+            ShadowedIntro(titleRect, Title, _introTitle, new Color(1f, 0.97f, 0.9f, title), scale);
+            float lineWidth = 240f * scale * line;
+            GUI.color = new Color(1f, 0.85f, 0.55f, 0.8f * line);
+            GUI.DrawTexture(new Rect((Screen.width - lineWidth) / 2f, middle + 52f * scale, lineWidth, Mathf.Max(1f, 1.5f * scale)),
                 Texture2D.whiteTexture);
-            GUI.color = new Color(1f, 1f, 1f, 0.8f * tagline);
-            GUI.Label(new Rect(0, middle + 48f * scale, Screen.width, 40f * scale), Tagline, _introTagline);
+            ShadowedIntro(new Rect(0, middle + 62f * scale, Screen.width, 50f * scale), Tagline, _introTagline,
+                new Color(1f, 1f, 1f, 0.85f * tagline), scale);
+
+            float play = IntroRamp(PlayAppearsAt, PlayAppearsAt + 1f);
+            if (play <= 0f)
+            {
+                GUI.color = Color.white;
+                return;
+            }
+            float margin = 48f * scale;
+            var playRect = new Rect(Screen.width - margin - 200f * scale, Screen.height - margin - 90f * scale, 200f * scale, 90f * scale);
+            bool hover = !_scripted && playRect.Contains(Event.current.mousePosition);
+            ShadowedIntro(playRect, "Play", _introPlay, new Color(1f, hover ? 1f : 0.93f, hover ? 1f : 0.82f, play), scale);
+            float underline = (hover ? 110f : 60f) * scale;
+            GUI.color = new Color(1f, 0.85f, 0.55f, 0.8f * play);
+            GUI.DrawTexture(new Rect(playRect.center.x - underline / 2f, playRect.yMax - 14f * scale, underline, Mathf.Max(1f, 1.5f * scale)),
+                Texture2D.whiteTexture);
             GUI.color = Color.white;
+            if (PlayShowing && Event.current.type == EventType.MouseDown && Event.current.button == 0 && hover)
+            {
+                Event.current.Use();
+                BeginPlay(false);
+            }
+        }
+
+        static void ShadowedIntro(Rect rect, string text, GUIStyle style, Color color, float scale)
+        {
+            GUI.color = new Color(0f, 0f, 0f, 0.35f * color.a);
+            GUI.Label(new Rect(rect.x + 2f * scale, rect.y + 2f * scale, rect.width, rect.height), text, style);
+            GUI.color = color;
+            GUI.Label(rect, text, style);
         }
 
         static bool PadTouched(Gamepad pad)

@@ -72,8 +72,6 @@ namespace StickerGame.Game
         public bool IsOpen { get; private set; }
         public Page CurrentPage { get; private set; }
         public Tab CurrentTab { get; private set; }
-        /// <summary>False until play first starts: the menu then says "Play" instead of "Resume".</summary>
-        public bool Started;
 
         int _focus;
         Vector2Int _heldDirection;
@@ -143,7 +141,7 @@ namespace StickerGame.Game
             switch (CurrentPage)
             {
                 case Page.Main:
-                    items.Add(Button(Started ? "Resume" : "Play", pad => _resume(pad)));
+                    items.Add(Button("Resume", pad => _resume(pad)));
                     items.Add(Button("Settings", _ => Go(Page.Settings)));
                     items.Add(Button("Reset", _ => Go(Page.ConfirmReset)));
                     break;
@@ -358,7 +356,7 @@ namespace StickerGame.Game
             Box(panel, new Color(0.1f, 0.11f, 0.14f, 0.95f), 16f * scale);
             GUI.Label(title, CurrentPage switch
             {
-                Page.Main => Started ? "Paused" : GameController.Title,
+                Page.Main => "Paused",
                 Page.ConfirmReset => "Reset the room?",
                 _ => "Settings"
             }, _title);

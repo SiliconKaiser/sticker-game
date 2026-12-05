@@ -126,9 +126,10 @@ too big).
 
 ### HUD
 
-- An **intro** first (about 7 s; any key, click or button skips it): the room fades in from black while the view drifts
-  round to the start view, with the title **Quiet Restoration** and the tagline "A room to put back together, piece by
-  piece." Then the menu.
+- A **title screen** first: the room fades in from black while the view drifts round to the start view, and the title
+  **Quiet Restoration** and the tagline "A room to put back together, piece by piece." fade in (Italianno, the game's
+  title font). After about 4.5 s a **Play** button shows in the bottom-right corner (click, Enter / Space, A or Start)
+  and the screen waits for it. Any input before then skips to that point. The pause menu only appears once playing.
 
 - The **crosshair** says what a click would do, without text: a dot (nothing, including out of reach), a breathing
   ring (pick up / peel), a ring with ticks (put it here: on the wall, or down on free floor), a green popping ring

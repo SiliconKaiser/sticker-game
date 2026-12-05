@@ -1,7 +1,9 @@
 # Agent instructions
 
-"Quiet Restoration" is the game's name (shown in the intro and the menu; `GameController.Title`). "Sticker Game"
-was the working title and is still the project's, the code's and the build's name.
+"Quiet Restoration" is the game's name (shown on the title screen; `GameController.Title`). "Sticker Game"
+was the working title and is still the project's, the code's and the build's name. The title font is Italianno
+(`Resources/Fonts`, SIL Open Font License alongside). The itch.io cover is `promo/itch-cover.png`, made by
+`python3 tools/promo/cover.py`.
 
 ## Project stage: greenfield, early development
 
