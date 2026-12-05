@@ -92,10 +92,11 @@ too big).
 
 - First person, **desktop** (keyboard + mouse).
 - Holds up to **5 items** (pieces or groups) and cycles between them. They show as a **stack** in the bottom right:
-  the selected one on top, facing the player and biggest, the others below it in hand order, tipped well away (about
+  the selected one on top, facing the player and about twice the size of the others, the others below it in hand order, tipped well away (about
   50°) with gaps so their art still shows. Cycling turns them round the stack. The selected one stays in the stack
   while its ghost shows on the wall. Held items are drawn over everything, so they never sink into a wall the player
-  stands against.
+  stands against, and lit by their own fixed light (not the room's), also while inspected, so walking round doesn't
+  change their sheen; tilting one while inspecting does.
 - Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), drop (leaves from the middle of the
   view, full size, and falls a little forward), put
   down on free floor or a table, stick to the wall, peel a misplaced sticker off.
@@ -113,11 +114,11 @@ too big).
 
 | Action | Mouse and keyboard | Controller |
 | --- | --- | --- |
-| Move | W · A · S · D / arrow keys | left stick |
+| Move | W·A·S·D / arrow keys | left stick |
 | Look | mouse | right stick |
 | Pick up / Place (on the wall, or down on free floor; on a misplaced sticker: peel it off) | left click | A |
-| Rotate (one 90° step) | Q · E | LB · RB |
-| Cycle pieces | Z · X / scroll wheel | LT · RT |
+| Rotate (one 90° step) | Q·E | LB·RB |
+| Cycle pieces | Z·X / scroll wheel | LT·RT |
 | Inspect (hold: bring it close; mouse or right stick tilts) | right mouse button | Y |
 | Drop | G | X |
 | Pause menu | Esc / P | Start (also closes it) |

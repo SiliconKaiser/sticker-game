@@ -195,7 +195,7 @@ namespace StickerGame.Game
                 correct ? CorrectLift : MisplacedLift);
             view.Transform.localRotation = Quaternion.Euler(0f, 0f, 90f * group.Rotation);
             view.Transform.localScale = Vector3.one; // the hand shrinks big items
-            SetLayer(view, 0);
+            SetHeld(view, false);
             // The shadow's offset is in wall space; undo the group's turn.
             Vector3 shadowOffset = Quaternion.Euler(0f, 0f, -90f * group.Rotation) * ShadowOffset;
             foreach (PieceView piece in view.Pieces)
@@ -275,7 +275,7 @@ namespace StickerGame.Game
             GroupView view = Get(groupId);
             view.MakeKinematic();
             view.Transform.SetParent(hand, true);
-            SetLayer(view, PlayerRig.HeldLayer); // drawn over everything, so it never sinks into a wall
+            SetHeld(view, true);
             foreach (PieceView piece in view.Pieces)
             {
                 SetCurled(piece, null);
@@ -293,7 +293,7 @@ namespace StickerGame.Game
             view.Transform.SetParent(_parent, true);
             view.Transform.SetPositionAndRotation(position, FlatRotation(yaw, _session.GetGroup(groupId).Rotation));
             view.Transform.localScale = Vector3.one;
-            SetLayer(view, 0);
+            SetHeld(view, false);
             SetLoosePhysics(view);
         }
 
@@ -307,8 +307,11 @@ namespace StickerGame.Game
             view.Root.SetActive(true);
             view.Transform.SetParent(_parent, true);
             view.Transform.SetPositionAndRotation(position, rotation);
+            // The body too: physics would otherwise start the throw from where it was in the hand.
+            view.Body.position = position;
+            view.Body.rotation = rotation;
             view.Transform.localScale = Vector3.one;
-            SetLayer(view, 0);
+            SetHeld(view, false);
             SetLoosePhysics(view);
             view.MakeDynamic(velocity, new Vector3(UnityEngine.Random.Range(-3f, 3f), UnityEngine.Random.Range(-1f, 1f),
                 UnityEngine.Random.Range(-3f, 3f)));
@@ -317,10 +320,18 @@ namespace StickerGame.Game
             view.Root.GetComponent<SettleWatcher>().Restart();
         }
 
-        static void SetLayer(GroupView view, int layer)
+        static readonly int HeldId = Shader.PropertyToID("_Held");
+
+        /// <summary>
+        /// Held items go on the held layer (drawn over everything, so they never sink into a wall) and are lit by their
+        /// own fixed light (so walking round the room doesn't change them).
+        /// </summary>
+        static void SetHeld(GroupView view, bool held)
         {
             foreach (Transform t in view.Root.GetComponentsInChildren<Transform>(true))
-                t.gameObject.layer = layer;
+                t.gameObject.layer = held ? PlayerRig.HeldLayer : 0;
+            foreach (PieceView piece in view.Pieces)
+                piece.Material.SetFloat(HeldId, held ? 1f : 0f);
         }
 
         static void SetLoosePhysics(GroupView view)

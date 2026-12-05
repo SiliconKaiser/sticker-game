@@ -41,11 +41,11 @@ namespace StickerGame.Game
         /// </summary>
         public static readonly (string Action, string Keyboard, string Pad)[] Map =
         {
-            ("Move", "W · A · S · D / arrow keys", "Left stick"),
+            ("Move", "W · A · S · D / arrow keys", "Left stick"),
             ("Look", "Mouse", "Right stick"),
             ("Pick up / Place", "Left click", "A"),
-            ("Rotate", "Q · E", "LB · RB"),
-            ("Cycle pieces", "Z · X / scroll wheel", "LT · RT"),
+            ("Rotate", "Q · E", "LB · RB"),
+            ("Cycle pieces", "Z · X / scroll wheel", "LT · RT"),
             ("Inspect", "Right mouse button", "Y"),
             ("Drop", "G", "X"),
             ("Pause", "Esc / P", "Start")

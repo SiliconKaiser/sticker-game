@@ -34,13 +34,14 @@ namespace StickerGame.Game
         /// player, the others below it in hand order, each a step lower and tipped well away so their art shows at an
         /// angle, with gaps between.
         /// </summary>
-        static readonly Vector2 StackTopInset = new Vector2(0.42f, -0.02f);
-        const float StackTopRadius = 0.2f;
+        static readonly Vector2 StackTopInset = new Vector2(0.5f, 0.04f);
+        /// <summary>About twice the items below, so the selected one stands out.</summary>
+        const float StackTopRadius = 0.28f;
         const float StackTopDepth = 0.8f;
         static readonly Quaternion StackTopRotation = Quaternion.Euler(10f, -12f, 0f);
         const float StackBelowRadius = 0.14f;
         /// <summary>From the top item's centre down to the first item below's (the items below are tipped, so look shorter).</summary>
-        const float StackFirstDrop = 0.31f;
+        const float StackFirstDrop = 0.39f;
         /// <summary>From one item below to the next: lower, a little to the right, a little further back.</summary>
         static readonly Vector2 StackStep = new Vector2(0.03f, -0.17f);
         const float StackBelowDepth = 0.85f, StackDepthStep = 0.02f;

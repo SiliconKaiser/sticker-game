@@ -4,7 +4,9 @@
 // - a view-dependent rainbow for holographic stickers, and a glow for effects,
 // - a reveal: only the part within _Reveal metres of a centre is drawn (ragged by noise), with a golden, glinting
 //   front; used when a finished section appears seamless,
-// - a highlight: the front tinted toward _Highlight.rgb by _Highlight.a (e.g. red for a sticker in the way).
+// - a highlight: the front tinted toward _Highlight.rgb by _Highlight.a (e.g. red for a sticker in the way),
+// - a held mode (_Held = 1): lit by a fixed light in view space instead of the room's lights, with the reflection and
+//   foil worked out in view space too, so walking round the room doesn't change a held sticker; tilting it does.
 Shader "StickerGame/Sticker"
 {
     Properties
@@ -22,6 +24,7 @@ Shader "StickerGame/Sticker"
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 0
         _Reveal ("Reveal front (m)", Float) = 1000
         _RevealCenter ("Reveal centre (uv) and metres per uv", Vector) = (0.5, 0.5, 1, 1)
+        _Held ("Held (fixed view-space light)", Float) = 0
     }
 
     SubShader
@@ -48,6 +51,7 @@ Shader "StickerGame/Sticker"
             half _Cull;
             float _Reveal;
             float4 _RevealCenter;
+            half _Held;
         CBUFFER_END
 
         float RevealHash(float2 p)
@@ -129,7 +133,12 @@ Shader "StickerGame/Sticker"
 
                 float3 normal = normalize(input.normalWS) * (frontFace ? 1.0 : -1.0);
                 float3 view = GetWorldSpaceNormalizeViewDir(input.positionWS);
-                half facing = saturate(dot(normal, view));
+                bool held = _Held > 0.5;
+                // Held: the same maths in view space (x right, y up), so only the sticker's pose relative to the eye counts.
+                float3 n = held ? TransformWorldToViewDir(normal, true) : normal;
+                float3 p = held ? TransformWorldToView(input.positionWS) : input.positionWS;
+                float3 v = held ? normalize(-p) : view;
+                half facing = saturate(dot(n, v));
 
                 half holo = frontFace ? _Holo : 0;
                 half gloss = frontFace ? _Gloss : 0;
@@ -137,7 +146,7 @@ Shader "StickerGame/Sticker"
                 albedo = lerp(albedo, _Highlight.rgb, _Highlight.a);
 
                 // Holographic foil: hue shifts with the viewing angle and across the surface.
-                half3 rainbow = Rainbow(facing * 2.2 + dot(input.positionWS, float3(0.9, 0.7, 1.1)));
+                half3 rainbow = Rainbow(facing * 2.2 + dot(p, float3(0.9, 0.7, 1.1)));
                 half sheen = holo * (0.15 + 0.85 * pow(1.0 - facing, 1.5));
                 albedo = lerp(albedo, albedo * (0.6 + 0.6 * rainbow), sheen * 0.5);
 
@@ -151,7 +160,7 @@ Shader "StickerGame/Sticker"
                 lighting.shadowMask = half4(1, 1, 1, 1);
 
                 // A fake room to reflect: warm floor below, bright ceiling above.
-                float3 reflected = reflect(-view, normal);
+                float3 reflected = reflect(-v, n);
                 half3 room = lerp(half3(0.32, 0.24, 0.17), half3(1.0, 0.97, 0.92), saturate(reflected.y * 0.6 + 0.5));
                 half fresnel = 0.05 + 0.95 * pow(1.0 - facing, 5.0);
 
@@ -169,7 +178,18 @@ Shader "StickerGame/Sticker"
                                    + glint * 2.5
                                    + _Highlight.rgb * (_Highlight.a * 0.6);
 
-                half4 color = UniversalFragmentPBR(lighting, surface);
+                half4 color;
+                if (held)
+                {
+                    // A soft key light from above left, toward the viewer, plus fill; a gentle highlight for smooth finishes.
+                    half3 key = normalize(half3(-0.45, 0.6, 0.65));
+                    half diffuse = 0.5 + 0.6 * saturate(dot(n, key));
+                    half3 halfway = normalize(key + v);
+                    half specular = pow(saturate(dot(n, halfway)), exp2(9.0 * surface.smoothness + 1.0)) * surface.smoothness * 0.3;
+                    color = half4(surface.albedo * diffuse + specular + surface.emission, 1);
+                }
+                else
+                    color = UniversalFragmentPBR(lighting, surface);
                 color.a = 1;
                 return color;
             }
