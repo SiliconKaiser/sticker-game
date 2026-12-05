@@ -1,22 +1,26 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Audio;
 
 namespace StickerGame.Game
 {
     /// <summary>
     /// Sound effects, from Resources/Audio (picked from the Imphenzia Universal Sound FX library; see notes/audio.md).
     /// A name with numbered variants ("pickup-1", "pickup-2") plays one at random. Each play is nudged a little in pitch
-    /// so repeats don't sound mechanical.
+    /// so repeats don't sound mechanical. Everything plays through the mixer's Effects group.
     /// </summary>
     public sealed class Sfx
     {
         readonly AudioSource _source;
+        readonly AudioMixerGroup _group;
         readonly Dictionary<string, AudioClip[]> _clips = new Dictionary<string, AudioClip[]>();
 
-        public Sfx(GameObject listener)
+        public Sfx(GameObject listener, AudioMixerGroup group)
         {
+            _group = group;
             _source = listener.AddComponent<AudioSource>();
+            _source.outputAudioMixerGroup = group;
             _source.playOnAwake = false;
             _source.spatialBlend = 0f;
             foreach (AudioClip clip in Resources.LoadAll<AudioClip>("Audio"))
@@ -59,6 +63,7 @@ namespace StickerGame.Game
             var go = new GameObject($"Sound {name}");
             go.transform.position = point;
             var source = go.AddComponent<AudioSource>();
+            source.outputAudioMixerGroup = _group;
             source.clip = Pick(name);
             source.volume = volume;
             source.pitch = 1f + UnityEngine.Random.Range(-0.08f, 0.08f);

@@ -12,11 +12,13 @@ namespace StickerGame.Game
         static Shader _ghost;
         static Shader _sparkle;
         static Shader _shadow;
+        static Shader _borderGlow;
 
         static Shader StickerShader => _sticker ??= Load("Shaders/Sticker");
         static Shader GhostShader => _ghost ??= Load("Shaders/Ghost");
         static Shader SparkleShader => _sparkle ??= Load("Shaders/Sparkle");
         static Shader ShadowShader => _shadow ??= Load("Shaders/StickerShadow");
+        static Shader BorderGlowShader => _borderGlow ??= Load("Shaders/BorderGlow");
 
         static Shader Load(string path)
         {
@@ -39,7 +41,7 @@ namespace StickerGame.Game
 
         public static Material Sticker(Texture2D texture, StickerTexture finish)
         {
-            var material = new Material(StickerShader) { mainTexture = texture };
+            var material = new Material(StickerShader);
             material.SetTexture("_BaseMap", texture);
             switch (finish)
             {
@@ -77,6 +79,9 @@ namespace StickerGame.Game
             material.SetTexture("_BaseMap", texture);
             return material;
         }
+
+        /// <summary>Additive glow from a texture's alpha (a snap's shared border); colour and strength in _Color.</summary>
+        public static Material BorderGlow() => new Material(BorderGlowShader);
 
         public static Material Ghost(Texture2D texture)
         {

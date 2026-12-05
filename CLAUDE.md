@@ -51,13 +51,16 @@ Names in use:
   are whole millimetres ("wall mm", `Session.CenterMm` / `PosedCenter`). Tests: `StickerGame.Tests.EditMode`.
 - Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
   everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (sticker textures cut
-  along the label map), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Curl` (misplaced stickers' lift), `Ghost`, `Reticle` (the crosshair), `Sfx` (sound effects, notes/audio.md),
-  `PlayerRig`.
-- Editor assembly `StickerGame.GameEditor`: `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**).
+  along the label map), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Curl` (misplaced stickers' lift), `Ghost` (also a snap's shared-border glow), `Reticle` (the crosshair), `Sfx` (sound effects, notes/audio.md),
+  `Mixer` (the audio mixer's volumes and the music), `PauseMenu` (IMGUI; Resume, Settings, Reset), `Settings` (the
+  player's settings, PlayerPrefs), `PlayerRig` (and `Controls`, the bindings and the menu's binding lists).
+- Editor assembly `StickerGame.GameEditor`: `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**),
+  `AudioSetup` (**Tools → Sticker Game → Create Audio Mixer**, `Resources/Audio/Mixer.mixer`) and `MusicImport`
+  (music under `Resources/Music/` streams on desktop, stays compressed in memory on the web).
 - Murals are cut offline (`tools/cutter/regions.py`, then `tools/cutter/export.py`; see `notes/cutter.md`). Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map) and `-cells.bytes`
   (the core's cell grid), read at runtime.
-- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|bed|low|offband|offband-wide|pickup|corner|pinned|toss|curl|window|paused|debug|floor> -seed N`.
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|bed|low|offband|offband-wide|pickup|corner|pinned|toss|curl|window|paused|settings|settings-pad|settings-audio|settings-graphics|reset-confirm|reset|debug|floor> -seed N`.
 
 ## How this project is synced
 

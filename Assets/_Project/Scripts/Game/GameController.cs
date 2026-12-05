@@ -5,6 +5,7 @@ using System.Linq;
 using StickerGame.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 namespace StickerGame.Game
 {
@@ -51,6 +52,8 @@ namespace StickerGame.Game
         }
 
         GameConfig _config;
+        Level _level;
+        PieceArt[] _art;
         Session _session;
         Room _room;
         StickerViews _views;
@@ -71,10 +74,19 @@ namespace StickerGame.Game
         /// <summary>Groups flashing because they're in the way of the ghost's spot.</summary>
         int[] _highlighted = Array.Empty<int>();
         Sfx _sfx;
+        Mixer _mixer;
+        Settings _settings;
+        PauseMenu _menu;
+        /// <summary>Finished sections' seamless pictures (taken down again by a reset).</summary>
+        readonly List<SectionReveal> _reveals = new List<SectionReveal>();
+        bool _resetRequested;
         ulong _scatterSeed;
         /// <summary>Playing with a controller: the game runs without locking the mouse.</summary>
         bool _padPlaying;
-        bool _wasPlaying;
+        /// <summary>When play last asked for the mouse; the browser may take a moment to capture it.</summary>
+        float _lockRequestedAt = float.NegativeInfinity;
+        /// <summary>The device the player last touched (the menu's Controls tab and hints follow it).</summary>
+        bool _usingPad;
         float _handFlashUntil;
         bool _showDebug;
         float _fpsWindow, _fps, _worstFrameMs, _worstInWindow;
@@ -93,6 +105,11 @@ namespace StickerGame.Game
             Build();
             _ready = true;
             string scenario = Argument("-scenario");
+            if (scenario == null)
+            {
+                OpenMenu(silent: true);
+                _mixer.PlayMusic();
+            }
             if (scenario != null)
             {
                 _scripted = true;
@@ -117,7 +134,7 @@ namespace StickerGame.Game
             float started = Time.realtimeSinceStartup;
             _config = new GameConfig();
             _cell = _config.CellMm / 1000f;
-            Level level = Levels.MuralRoom(art =>
+            Level level = _level = Levels.MuralRoom(art =>
             {
                 var cells = Resources.Load<TextAsset>(art + "-cells");
                 if (cells == null)
@@ -136,7 +153,7 @@ namespace StickerGame.Game
                 _room.ScatterAreas.Select(a => a.WeightCm2).ToArray());
             float loaded = Time.realtimeSinceStartup;
 
-            var art = new PieceArt[_session.Pieces.Count];
+            var art = _art = new PieceArt[_session.Pieces.Count];
             foreach (Piece piece in _session.Pieces)
                 art[piece.Id] = PieceArt.Build(piece, _murals[piece.HomeWall], _cell);
 
@@ -145,11 +162,16 @@ namespace StickerGame.Game
                 _views.PoseOnWall(group.Id);
             Scatter();
 
-            _ghost = new Ghost();
+            _ghost = new Ghost(_murals);
             _glow = gameObject.AddComponent<GlowEffects>();
             _sparkles = Sparkles.Create();
             _controls = new Controls();
-            _sfx = new Sfx(_player.Camera.gameObject);
+            _mixer = new Mixer(_player.Camera.gameObject);
+            _sfx = new Sfx(_player.Camera.gameObject, _mixer.Effects);
+            _settings = Settings.Load();
+            _menu = new PauseMenu(_controls, _settings, Resume, () => _resetRequested = true, ApplySettings,
+                (name, volume) => _sfx.Play(name, volume, 0f));
+            ApplySettings();
             SettleWatcher.Landed += OnLanded;
             _session.DrainEvents();
             Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; loaded in {loaded - started:F2} s, " +
@@ -202,13 +224,15 @@ namespace StickerGame.Game
                 return;
 
             CountFrame();
+            NoteDevice();
             if (_controls.Debug.WasPressedThisFrame())
                 _showDebug = !_showDebug;
-            bool playing = _scripted || UpdateCursor();
-            if (playing != _wasPlaying && !_scripted)
-                _sfx.Play(playing ? "resume" : "pause", 0.5f, 0f);
-            _wasPlaying = playing;
-            if (!playing)
+            if (_resetRequested)
+            {
+                _resetRequested = false;
+                ResetRoom();
+            }
+            if (!UpdatePlayState())
             {
                 _ghost.Hide();
                 HighlightBlockers(Array.Empty<int>());
@@ -222,8 +246,13 @@ namespace StickerGame.Game
             // A free mouse just moving over the page (while playing with a controller) doesn't turn the view.
             bool mouseLocked = Cursor.lockState == CursorLockMode.Locked;
             Vector2 mouse = _scripted || !mouseLocked ? Vector2.zero : _controls.Look.ReadValue<Vector2>();
+            mouse *= _settings.MouseSensitivity;
+            if (_settings.MouseInvertY)
+                mouse.y = -mouse.y;
             Vector2 stick = _scripted ? Vector2.zero : _controls.LookStick.ReadValue<Vector2>();
-            stick = StickCurve(stick) * Time.deltaTime;
+            stick = StickCurve(stick) * (Time.deltaTime * _settings.PadSensitivity);
+            if (_settings.PadInvertY)
+                stick.y = -stick.y;
             if (_inspecting)
             {
                 Vector2 tilt = mouse * InspectDegreesPerPixel + stick * InspectStickDegreesPerSecond;
@@ -256,7 +285,7 @@ namespace StickerGame.Game
                 ? _session.PreviewPlacement(_target.Wall, _target.AimMm, _target.DistanceMm)
                 : new PlacementPreview(PlacementKind.None);
             if (_preview.HasPose)
-                _ghost.Show(_preview, _session.GetGroup(_session.SelectedGroup), _views, _room, _cell);
+                _ghost.Show(_preview, _session, _views, _room, _cell);
             else
                 _ghost.Hide();
             HighlightBlockers(_preview.Kind == PlacementKind.Blocked ? _preview.Blockers : Array.Empty<int>());
@@ -279,57 +308,137 @@ namespace StickerGame.Game
             foreach (int id in _highlighted)
                 if (Array.IndexOf(blockers, id) < 0 && _session.GroupExists(id))
                     _views.Highlight(id, Color.clear);
-            var amber = new Color(1f, 0.72f, 0.1f, 0.2f + 0.45f * (0.5f + 0.5f * Mathf.Sin(Time.time * 9f)));
+            // A slow, gentle pulse (about 0.8 per second, strength 0.3-0.48), noticeable without strobing.
+            var amber = new Color(1f, 0.72f, 0.1f, 0.3f + 0.18f * (0.5f + 0.5f * Mathf.Sin(Time.time * 5f)));
             foreach (int id in blockers)
                 _views.Highlight(id, amber);
             _highlighted = blockers;
         }
 
         /// <summary>
-        /// Starts play on a click (locking the mouse) or a controller's A or Start; Escape or Start pauses, and Start
-        /// again resumes. A mouse click while playing with a controller locks the mouse too. Returns whether the game is
-        /// being played.
+        /// The pause menu and capturing the mouse. Escape or Start (or losing the mouse, e.g. to another window) opens
+        /// the menu; it resumes the game (with a controller: the mouse stays free). A click while playing with a
+        /// controller captures the mouse too. Returns whether the game is being played this frame.
         /// </summary>
-        bool UpdateCursor()
+        bool UpdatePlayState()
         {
+            if (_scripted)
+                return !_menu.IsOpen;
+            if (_menu.IsOpen)
+            {
+                _menu.Update();
+                return false; // also in the frame it closes, so the press that resumed doesn't count in the game
+            }
             bool locked = Cursor.lockState == CursorLockMode.Locked;
-            if (_controls.Release.WasPressedThisFrame())
+            // The browser takes a moment to capture the mouse after a click, so give it a second before calling it lost.
+            bool lockLost = !_padPlaying && !locked && Time.unscaledTime - _lockRequestedAt > 1f;
+            if (_controls.Pause.WasPressedThisFrame() || lockLost)
             {
-                bool pad = _controls.Release.activeControl?.device is Gamepad;
-                if (locked || _padPlaying)
-                {
-                    Cursor.lockState = CursorLockMode.None;
-                    _padPlaying = false;
-                    Cursor.visible = true;
-                    return false;
-                }
-                if (pad)
-                {
-                    _padPlaying = true;
-                    Cursor.visible = false;
-                    return false; // the press that resumes doesn't also count as a game press
-                }
+                OpenMenu(silent: false);
+                return false;
             }
-            if (!locked && _controls.Click.WasPressedThisFrame())
+            if (_padPlaying && !locked && _controls.Click.WasPressedThisFrame() && _controls.Click.activeControl?.device is Mouse)
             {
-                // The click that starts play doesn't also count as a game click.
-                if (_controls.Click.activeControl?.device is Gamepad)
-                {
-                    if (!_padPlaying)
-                    {
-                        _padPlaying = true;
-                        return false;
-                    }
-                }
-                else
-                {
-                    Cursor.lockState = CursorLockMode.Locked;
-                    _padPlaying = false;
-                    return false;
-                }
+                CaptureMouse();
+                return false; // that click doesn't also count as a game click
             }
-            Cursor.visible = !locked && !_padPlaying;
-            return locked || _padPlaying;
+            return true;
+        }
+
+        void OpenMenu(bool silent)
+        {
+            _menu.Open();
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            _padPlaying = false;
+            Time.timeScale = 0f;
+            if (!silent)
+                _sfx.Play("pause", 0.5f, 0f);
+        }
+
+        /// <summary>Closes the menu and plays on (pad: with a controller, leaving the mouse free).</summary>
+        void Resume(bool pad)
+        {
+            _menu.Close();
+            _menu.Started = true;
+            Time.timeScale = 1f;
+            if (pad)
+            {
+                _padPlaying = true;
+                Cursor.visible = false;
+            }
+            else
+                CaptureMouse();
+            _sfx.Play("resume", 0.5f, 0f);
+            _mixer.PlayMusic();
+        }
+
+        void CaptureMouse()
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+            _padPlaying = false;
+            _lockRequestedAt = Time.unscaledTime;
+        }
+
+        void ApplySettings()
+        {
+            _player.Camera.fieldOfView = _settings.FieldOfView;
+            _mixer.SetVolumes(_settings.MusicVolume, _settings.EffectsVolume);
+        }
+
+        /// <summary>Notes whether the player last used a controller or the mouse and keyboard.</summary>
+        void NoteDevice()
+        {
+            Gamepad pad = Gamepad.current;
+            if (pad != null && pad.wasUpdatedThisFrame && PadTouched(pad))
+                _usingPad = true;
+            else if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
+                     Mouse.current != null && (Mouse.current.leftButton.wasPressedThisFrame ||
+                                                Mouse.current.delta.ReadValue().sqrMagnitude > 9f))
+                _usingPad = false;
+            _menu.NoteDevice(_usingPad);
+        }
+
+        static bool PadTouched(Gamepad pad)
+        {
+            if (pad.leftStick.ReadValue().sqrMagnitude > 0.25f || pad.rightStick.ReadValue().sqrMagnitude > 0.25f)
+                return true;
+            foreach (InputControl control in pad.allControls)
+                if (control is ButtonControl button && button.wasPressedThisFrame)
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Puts every piece back where it started: the same session again (same seeds, so the same scatter and
+        /// anchors), with fresh sticker objects; finished sections' pictures come down. The player stays put.
+        /// </summary>
+        void ResetRoom()
+        {
+            HighlightBlockers(Array.Empty<int>());
+            _ghost.Hide();
+            _ghost.Forget();
+            foreach (SectionReveal reveal in _reveals)
+                reveal.Remove();
+            _reveals.Clear();
+            _glow.Clear();
+            _sparkles.Clear();
+            _views.Destroy();
+
+            _session = Session.Create(_config, _level, _room.Areas, LevelSeed, _scatterSeed,
+                _room.ScatterAreas.Select(a => a.WeightCm2).ToArray());
+            _views = new StickerViews(_session, _room, _art, _cell, _player.Controller);
+            foreach (Group group in _session.Groups.Where(g => g.State == GroupState.Correct).ToList())
+                _views.PoseOnWall(group.Id);
+            Scatter();
+            _session.DrainEvents();
+            _preview = new PlacementPreview(PlacementKind.None);
+            _target = new Target { Kind = TargetKind.None, Group = -1 };
+            _inspecting = false;
+            _toasts.Clear();
+            Toast("Every piece is back where it started.");
+            _sfx.Play("toss", 0.7f);
         }
 
         void HandleHandKeys()
@@ -614,13 +723,13 @@ namespace StickerGame.Game
         /// </summary>
         void CelebrateSection(int section)
         {
-            SectionReveal.Begin(section, _session, _murals, _room, _cell, _sparkles, materials =>
+            _reveals.Add(SectionReveal.Begin(section, _session, _murals, _room, _cell, _sparkles, materials =>
             {
                 foreach (Piece piece in _session.Pieces.Where(p => p.Section == section))
                     _views.Piece(piece.Id).Renderer.enabled = false;
                 foreach (Material material in materials)
                     _glow.Add(material, 0f, 1.4f, 0.45f);
-            });
+            }));
         }
 
         void Toast(string text) => _toasts.Add((text, Time.time + 5f));
@@ -675,7 +784,7 @@ namespace StickerGame.Game
             }
 
             float scale = Mathf.Max(1f, Screen.height / 720f);
-            bool paused = _scriptedPause || !_scripted && Cursor.lockState != CursorLockMode.Locked && !_padPlaying;
+            bool paused = _menu.IsOpen;
             if (!paused)
                 Reticle.Draw(_reticle, new Vector2(Screen.width / 2f, Screen.height / 2f), scale, Time.time, Time.time - _reticleSince);
             DrawHand(scale);
@@ -689,8 +798,7 @@ namespace StickerGame.Game
             }
             _toasts.RemoveAll(t => t.Until <= Time.time);
 
-            if (paused)
-                DrawPause(scale);
+            _menu.Draw(scale);
             if (_showDebug)
                 DrawDebug(scale);
         }
@@ -767,54 +875,6 @@ namespace StickerGame.Game
             string text = left == 0 ? "All done!" : left == 1 ? "1 piece left" : $"{left} pieces left";
             Shadowed(new Rect(16 * scale, 10 * scale, 400 * scale, 34 * scale), text,
                 new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
-        }
-
-        /// <summary>The pause screen: how to resume, and the controls for mouse and keyboard and for a controller.</summary>
-        void DrawPause(float scale)
-        {
-            GUI.color = new Color(0, 0, 0, 0.55f);
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            float top = Screen.height * 0.22f;
-            Shadowed(new Rect(0, top, Screen.width, 40 * scale), "Paused", _big);
-            Shadowed(new Rect(0, top + 40 * scale, Screen.width, 30 * scale),
-                "Click to play, or press Start or A on a controller", _centered);
-
-            string[] keyboard =
-            {
-                "Mouse and keyboard",
-                "WASD: move, mouse: look",
-                "Click: pick up / stick / set down / peel",
-                "Q / E: rotate the held sticker",
-                "Z / X, scroll, 1-5: switch held sticker",
-                "Hold right mouse: inspect",
-                "C: crouch / stand up",
-                "G: toss",
-                "Esc: pause",
-                "`: debug info"
-            };
-            string[] pad =
-            {
-                "Controller",
-                "Left stick: move, right stick: look",
-                "A or right trigger: pick up / stick / set down / peel",
-                "LB / RB: rotate the held sticker",
-                "D-pad left / right: switch held sticker",
-                "Hold left trigger: inspect (right stick tilts)",
-                "B or right stick click: crouch / stand up",
-                "X: toss",
-                "Start: pause / resume",
-                "Back: debug info"
-            };
-            float column = Mathf.Min(420 * scale, Screen.width * 0.45f), lineHeight = 22 * scale;
-            float left = Screen.width / 2f - column - 20 * scale, right = Screen.width / 2f + 20 * scale;
-            float y0 = top + 100 * scale;
-            for (int i = 0; i < keyboard.Length; i++)
-            {
-                GUIStyle style = i == 0 ? new GUIStyle(_label) { fontStyle = FontStyle.Bold } : _label;
-                Shadowed(new Rect(left, y0 + i * lineHeight, column, lineHeight), keyboard[i], style);
-                Shadowed(new Rect(right, y0 + i * lineHeight, column, lineHeight), pad[i], style);
-            }
         }
 
         void CountFrame()
@@ -971,7 +1031,25 @@ namespace StickerGame.Game
                         game._player.LookAt(new Vector3(game._room.Width, 2.1f, game._room.Depth / 2));
                         break;
                     case "paused":
-                        game._scriptedPause = true;
+                        game._menu.Open();
+                        break;
+                    case "settings":
+                        game._menu.ShowTab(PauseMenu.Tab.Controls, controllerPage: false);
+                        break;
+                    case "settings-pad":
+                        game._menu.ShowTab(PauseMenu.Tab.Controls, controllerPage: true);
+                        break;
+                    case "settings-audio":
+                        game._menu.ShowTab(PauseMenu.Tab.Audio, controllerPage: false);
+                        break;
+                    case "settings-graphics":
+                        game._menu.ShowTab(PauseMenu.Tab.Graphics, controllerPage: false);
+                        break;
+                    case "reset-confirm":
+                        game._menu.Open(PauseMenu.Page.ConfirmReset);
+                        break;
+                    case "reset":
+                        game.StartCoroutine(ResetAfterPlaying(game));
                         break;
                     case "debug":
                         AimHeldAtOwnSpot(game, wall: 2, offset: Vector2.zero);
@@ -1369,9 +1447,18 @@ namespace StickerGame.Game
                 List<Piece> market = session.Pieces.Where(p => p.Section == section).ToList();
                 Face(game, 2, new Vector2((market.Min(p => p.Min.X) + market.Max(p => p.Max.X)) / 2f, 30f), 2.3f);
             }
+
+            /// <summary>Finishes a section (frame ~100 shows it), then resets the room (frame ~200: all back as at the start).</summary>
+            static IEnumerator ResetAfterPlaying(GameController game)
+            {
+                Complete(game);
+                game.ProcessEvents();
+                for (int f = 0; f < 130; f++)
+                    yield return null;
+                game._resetRequested = true;
+            }
         }
 
         bool _scriptedInspect;
-        bool _scriptedPause;
     }
 }

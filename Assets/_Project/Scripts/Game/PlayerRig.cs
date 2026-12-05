@@ -23,9 +23,48 @@ namespace StickerGame.Game
         public readonly InputAction Crouch = new InputAction("Crouch", InputActionType.Button, "<Keyboard>/c");
         /// <summary>Shows or hides the debug overlay.</summary>
         public readonly InputAction Debug = new InputAction("Debug", InputActionType.Button, "<Keyboard>/backquote");
-        /// <summary>Pauses (freeing the mouse); on a controller, Start also resumes.</summary>
-        public readonly InputAction Release = new InputAction("Release cursor", InputActionType.Button, "<Keyboard>/escape");
+        /// <summary>Opens the pause menu (freeing the mouse); on a controller, Start also closes it.</summary>
+        public readonly InputAction Pause = new InputAction("Pause", InputActionType.Button, "<Keyboard>/escape");
         public readonly InputAction[] Slots = new InputAction[5];
+
+        // Menu navigation (pause menu).
+        /// <summary>Moves the menu focus (up/down) and changes the focused value (left/right).</summary>
+        public readonly InputAction Navigate = new InputAction("Navigate", InputActionType.Value);
+        public readonly InputAction Submit = new InputAction("Submit", InputActionType.Button, "<Keyboard>/enter");
+        /// <summary>Back one page (Escape also opens and, on the main page, closes the menu).</summary>
+        public readonly InputAction Cancel = new InputAction("Cancel", InputActionType.Button, "<Keyboard>/escape");
+        public readonly InputAction TabPrevious = new InputAction("Previous tab", InputActionType.Button, "<Gamepad>/leftShoulder");
+        public readonly InputAction TabNext = new InputAction("Next tab", InputActionType.Button, "<Gamepad>/rightShoulder");
+
+        /// <summary>The mouse and keyboard bindings as the menu lists them; keep in step with the bindings below.</summary>
+        public static readonly (string Action, string Input)[] KeyboardMap =
+        {
+            ("Move", "W A S D  or  arrow keys"),
+            ("Look", "Mouse"),
+            ("Pick up, stick, set down, peel off", "Left click"),
+            ("Rotate the held sticker", "Q / E"),
+            ("Switch held sticker", "Z / X,  scroll wheel,  1 - 5"),
+            ("Inspect (hold; mouse tilts)", "Right mouse button"),
+            ("Toss", "G"),
+            ("Crouch / stand up", "C"),
+            ("Pause menu", "Esc"),
+            ("Debug info", "` (backtick)")
+        };
+
+        /// <summary>The controller bindings as the menu lists them (Xbox names); keep in step with the bindings below.</summary>
+        public static readonly (string Action, string Input)[] PadMap =
+        {
+            ("Move", "Left stick"),
+            ("Look", "Right stick"),
+            ("Pick up, stick, set down, peel off", "A  or  right trigger"),
+            ("Rotate the held sticker", "LB / RB"),
+            ("Switch held sticker", "D-pad left / right"),
+            ("Inspect (hold; right stick tilts)", "Left trigger"),
+            ("Toss", "X"),
+            ("Crouch / stand up", "B  or  right stick click"),
+            ("Pause menu", "Start"),
+            ("Debug info", "Back / View")
+        };
 
         public Controls()
         {
@@ -47,7 +86,16 @@ namespace StickerGame.Game
             Crouch.AddBinding("<Gamepad>/buttonEast");
             Crouch.AddBinding("<Gamepad>/rightStickPress");
             Debug.AddBinding("<Gamepad>/select");
-            Release.AddBinding("<Gamepad>/start");
+            Pause.AddBinding("<Gamepad>/start");
+            Navigate.AddBinding("<Gamepad>/dpad");
+            Navigate.AddBinding("<Gamepad>/leftStick");
+            Navigate.AddCompositeBinding("2DVector")
+                .With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow")
+                .With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
+            Submit.AddBinding("<Keyboard>/numpadEnter");
+            Submit.AddBinding("<Keyboard>/space");
+            Submit.AddBinding("<Gamepad>/buttonSouth");
+            Cancel.AddBinding("<Gamepad>/buttonEast");
             for (int i = 0; i < Slots.Length; i++)
                 Slots[i] = new InputAction($"Slot {i + 1}", InputActionType.Button, $"<Keyboard>/{i + 1}");
             foreach (InputAction action in All())
@@ -75,7 +123,12 @@ namespace StickerGame.Game
             yield return Toss;
             yield return Crouch;
             yield return Debug;
-            yield return Release;
+            yield return Pause;
+            yield return Navigate;
+            yield return Submit;
+            yield return Cancel;
+            yield return TabPrevious;
+            yield return TabNext;
             foreach (InputAction slot in Slots)
                 yield return slot;
         }

@@ -54,8 +54,9 @@ No failure, no timer, no score, no pressure.
 - **Correct placement** is permanent: the piece is flush with the wall and can't be removed.
 - **Misplaced** pieces **curl up at their tips** (not flush), signalling they're wrong. They can be peeled off and
   moved again. The curl runs along the piece's (or group's) long axis: flat in the middle, then from a peel front
-  the flap bends up ever more steeply, to about **80°** off the wall at each tip (angle ∝ (distance past the front)^1.6;
-  the flap is the outer 45% of each half-length, at most 4.5 cm, so long groups lift only their ends).
+  the flap bends up ever more steeply, to about **85°** off the wall at each tip (angle ∝ (distance past the front)^1.3;
+  the flap is the outer 75% of each half-length, at most 8 cm, so a piece lifts from close to its middle while long
+  groups lift only their ends; a 14 cm piece's tips rise about 3 cm).
 
 ### Snap hint
 
@@ -69,7 +70,8 @@ While aiming a held piece/group at the wall, a snap preview shows when all of th
 
 Together these make sweeping the walls with a piece impractical. If the target spot is blocked by a misplaced
 sticker, the preview still shows at the snapped position but **red** ("can't place here"), and the stickers in the
-way **flash amber**, so the player knows what to peel off. The same tolerance applies to snapping onto a misplaced
+way **pulse amber** (slowly, about once a second, and gently), so the player knows what to peel off. A snap that can
+go in (its own spot, or a join) makes the **outline it would share** with the pieces it snaps to **glow** green. The same tolerance applies to snapping onto a misplaced
 group (below), and so does the blocked preview: a join spot that's in the way still shows (unless the group would be
 too big).
 
@@ -108,7 +110,7 @@ too big).
 | Right click (hold) | inspect: bring the held piece close; mouse tilts it |
 | G | toss held item a little forward |
 | C | crouch / stand up |
-| Esc | pause (controller: Start pauses and resumes) |
+| Esc | pause menu (controller: Start opens and closes it) |
 | ` (backtick) | debug overlay (controller: Back) |
 
 ### HUD
@@ -119,10 +121,18 @@ too big).
   at the dot (set it down here). The ghost on the wall shows where it would go.
 - Top left: **pieces left** (not yet in their own spot), one total for the room. Finishing a section still announces
   it.
-- The **controls** show only on the pause screen (mouse and keyboard beside controller).
+- The **pause menu** (Esc / Start; also shown at the start, with Play): **Resume**, **Settings**, **Reset** (asks
+  first, then puts every piece back where it lay at the start: same seeds, so the same scatter; finished sections
+  come down; the player stays put). The game is frozen while it's open. It works with the mouse, the keyboard
+  (arrows, Enter, Esc back) and a controller (d-pad / left stick, A, B back, LB/RB tabs, Start resumes).
+- **Settings** (saved between sessions; applied as they change):
+  - Graphics: **field of view**, 50–100° (vertical), default 70°.
+  - Audio: **music** and **sound effects** volume, default 70% and 80% (through the audio mixer, notes/audio.md).
+  - Controls: a page for **keyboard and mouse** and one for **controller**, picked by the device last used. Mouse
+    sensitivity / aim sensitivity (0.25–3×, default 1×), invert Y for each, and the list of bindings.
 - A **debug overlay** (backtick) shows frame rate, build, seeds, piece states, the player's position, and what the aim
   and placement preview are.
-- **Sound effects** for every verb and outcome (see notes/audio.md); no music yet.
+- **Sound effects** for every verb and outcome, and calm piano **music** (see notes/audio.md).
 
 ## Cutting
 
@@ -157,7 +167,8 @@ Goal: prove the core loop and get real numbers for pacing.
 - **Sections:** the strip is split into 10 horizontal sections along its scenes (Octopus cave … Northern lights,
   `Levels.MuralRoom`), ~40 pieces each; a piece belongs to the section its centre is in, so section borders follow
   piece outlines, and a section may run around a corner. Each section has its own sticker finish (matte, glossy,
-  holographic) and ~5% anchors. While a section is being worked on its seams show; when its last piece goes in, a
+  holographic) and ~5% anchors. While a section is being worked on its seams show
+  (a thin gap with a darker cut edge, so placed pieces still read as pieces); when its last piece goes in, a
   golden front sweeps out from its middle with sparkles and leaves one seamless picture.
 - **No saving**; every session is a fresh scatter.
 - Placeholder art.

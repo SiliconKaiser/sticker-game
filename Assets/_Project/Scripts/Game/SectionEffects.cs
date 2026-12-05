@@ -22,6 +22,7 @@ namespace StickerGame.Game
         const int SparkleCount = 600;
 
         readonly List<Material> _materials = new List<Material>();
+        readonly List<GameObject> _overlays = new List<GameObject>();
         readonly List<(Vector3 Position, Vector3 Out, float At)> _points = new List<(Vector3, Vector3, float)>();
         ParticleSystem _sparkles;
         Action<IReadOnlyList<Material>> _done;
@@ -73,6 +74,7 @@ namespace StickerGame.Game
                 _materials.Add(material);
 
                 var overlay = new GameObject($"Section overlay {session.Sections[section].Name} ({wall.Name})");
+                _overlays.Add(overlay);
                 overlay.transform.SetParent(room.WallFrames[w], false);
                 overlay.AddComponent<MeshFilter>().sharedMesh = Quad(new Vector2(x0, y0) * cell, size * cell);
                 var renderer = overlay.AddComponent<MeshRenderer>();
@@ -125,8 +127,25 @@ namespace StickerGame.Game
             if (t >= 1f)
             {
                 _done(_materials);
-                Destroy(this);
+                enabled = false;
             }
+        }
+
+        /// <summary>Takes the section's seamless picture off the wall again (resetting the room).</summary>
+        public void Remove()
+        {
+            foreach (GameObject overlay in _overlays)
+            {
+                overlay.SetActive(false);
+                Destroy(overlay.GetComponent<MeshFilter>().sharedMesh);
+                Destroy(overlay);
+            }
+            foreach (Material material in _materials)
+            {
+                Destroy(material.GetTexture("_BaseMap"));
+                Destroy(material);
+            }
+            Destroy(gameObject);
         }
 
         static Texture2D OverlayTexture(MuralArt mural, bool[] inSection, int x0, int y0, int x1, int y1, string name)

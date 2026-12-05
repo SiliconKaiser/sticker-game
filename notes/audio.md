@@ -1,5 +1,13 @@
 # Audio
 
+## Mixing
+
+Everything plays through `Assets/_Project/Resources/Audio/Mixer.mixer`: **Master → Music, Effects**. The settings'
+two volume sliders set the groups' exposed volumes `MusicVolume` and `EffectsVolume` (`Mixer.SetVolumes`, 0–1 mapped
+to decibels: 20·log10, silent below 0.0001). Volume is the only mixer property web builds support, so no effects on
+the groups. The mixer was made by **Tools → Sticker Game → Create Audio Mixer** (`AudioSetup.CreateMixer`); edit it
+in Unity's Audio Mixer window if needed, keeping the group and parameter names.
+
 ## Sound effects
 
 Copied from the Imphenzia *Universal Sound FX* library (`~/game-dev/resources/imphenzia-universal-sound-fx`) into
@@ -24,11 +32,21 @@ Copied from the Imphenzia *Universal Sound FX* library (`~/game-dev/resources/im
 | set-down | setting a sticker down | CARDS/CARDS_Deal_02_RR1 |
 | pause, resume | pausing and resuming | USER_INTERFACES/Appear_Disappear/UI_3_Clicks_01_Disappear, _Appear |
 
+The pause menu reuses some: cycle (moving the focus, switching tabs), rotate (pressing a button, toggling), stick
+(previewing the sound effects level), toss (the room reset).
+
 Picked by name and length, not by ear: swap any that sound wrong.
 
-## Music (not in yet)
+## Music
 
-What would suit: calm, warm, unhurried music that sits under concentration, like the cozy tidy-up and puzzle games
+`Assets/_Project/Resources/Music/calm-piano.mp3` (Fabian's pick, ~10 min, loops), played by `Mixer` through the Music
+group from the title menu on (a browser holds audio back until the first click or key press). Import settings, set by
+`MusicImport` (an `AssetPostprocessor` for anything under `Resources/Music/`): desktop builds **stream** it from disk
+(Standalone override); the default, which web builds use, is **compressed in memory**, because web builds can't stream
+and Unity recommends that for web music (the importer refuses a web override set from script). Web builds may click
+slightly at the loop point (Unity's AAC encoding); with a 10-minute track that's rare.
+
+What suits it: calm, warm, unhurried music that sits under concentration, like the cozy tidy-up and puzzle games
 (A Little to the Left by Justin Karas, Unpacking by Jeff van Dyck). Soft acoustic instruments (felt piano, nylon
 guitar, ukulele, glockenspiel, marimba, light pizzicato), slow to mid tempo (roughly 70–95 bpm), little percussion,
 no strong hooks or vocals that pull attention, long loop-friendly tracks with gentle variation. One idea that fits

@@ -109,6 +109,28 @@ namespace StickerGame.Game
             }
         }
 
+        /// <summary>
+        /// Removes every sticker GameObject (resetting the room). They leave the physics scene at once, so new ones can
+        /// be laid where they were in the same frame.
+        /// </summary>
+        public void Destroy()
+        {
+            foreach (PieceView piece in _pieces)
+            {
+                if (piece.CurledMesh != null)
+                    UnityEngine.Object.Destroy(piece.CurledMesh);
+                UnityEngine.Object.Destroy(piece.Material);
+                UnityEngine.Object.Destroy(piece.Shadow.GetComponent<MeshRenderer>().sharedMaterial);
+            }
+            foreach (GroupView view in _groups.Values)
+            {
+                view.Root.SetActive(false);
+                UnityEngine.Object.Destroy(view.Root);
+            }
+            _groups.Clear();
+            UnityEngine.Object.Destroy(_parent.gameObject);
+        }
+
         public GroupView Get(int groupId) =>
             _groups.TryGetValue(groupId, out GroupView view) ? view : throw new InvalidOperationException($"No view for group {groupId}.");
 
