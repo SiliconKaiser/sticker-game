@@ -3,7 +3,9 @@
     "rootNamespace": "StickerGame.Game",
     "references": [
         "StickerGame.Core",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

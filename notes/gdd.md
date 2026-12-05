@@ -1,4 +1,6 @@
-# Sticker Game: game design document
+# Quiet Restoration: game design document
+
+(Working title was "Sticker Game"; the code and repo still use that name.)
 
 Source of truth for rules and numbers. Rule questions this doc doesn't answer go in
 [Decisions to confirm](#decisions-to-confirm), not into code as silent guesses.
@@ -90,16 +92,19 @@ too big).
 
 - First person, **desktop** (keyboard + mouse).
 - Holds up to **5 items** (pieces or groups) and cycles between them. They show as a **stack** in the bottom right:
-  the selected one on top, facing the player, the others below it in hand order, tipped away a little with gaps so
-  their art still shows. Cycling turns them round the stack. The selected one stays in the stack while its ghost
-  shows on the wall.
-- Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), drop (falls a little forward), put
+  the selected one on top, facing the player and biggest, the others below it in hand order, tipped well away (about
+  50°) with gaps so their art still shows. Cycling turns them round the stack. The selected one stays in the stack
+  while its ghost shows on the wall. Held items are drawn over everything, so they never sink into a wall the player
+  stands against.
+- Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), drop (leaves from the middle of the
+  view, full size, and falls a little forward), put
   down on free floor or a table, stick to the wall, peel a misplaced sticker off.
 - **Full hands never drop anything by themselves:** clicking a loose piece with all 5 held says no (the stack flashes
   amber). Only Drop or a click on free floor puts one down.
 - **Stickers are 2 mm thick** physically (the art in the middle), so loose ones never sit exactly on the floor.
 - **Picking up keeps the turn you see:** a piece comes into the hand at the 90° step closest to how it looked on
   screen as it lay, so it doesn't spin round on the way up.
+- The view turns up and down as far as **straight down / straight up** (±90°).
 - **Controller aim** (right stick): past the dead zone (tilt below 0.125 does nothing, above 0.925 counts as full),
   r = (tilt − 0.125) / 0.8 turns the view at 105°/s × (0.05·r + 0.95·r⁵), so most of the travel aims finely and only
   near full tilt turns fast.
@@ -108,17 +113,21 @@ too big).
 
 | Action | Mouse and keyboard | Controller |
 | --- | --- | --- |
-| Move | WASD / arrow keys | left stick |
+| Move | W · A · S · D / arrow keys | left stick |
 | Look | mouse | right stick |
 | Pick up / Place (on the wall, or down on free floor; on a misplaced sticker: peel it off) | left click | A |
-| Rotate (one 90° step) | Q / E | LB / RB |
-| Cycle pieces | Z / X or scroll wheel | LT / RT |
+| Rotate (one 90° step) | Q · E | LB · RB |
+| Cycle pieces | Z · X / scroll wheel | LT · RT |
 | Inspect (hold: bring it close; mouse or right stick tilts) | right mouse button | Y |
 | Drop | G | X |
 | Pause menu | Esc / P | Start (also closes it) |
 | Debug overlay (not listed in the menu) | ` (backtick) | Back |
 
 ### HUD
+
+- An **intro** first (about 7 s; any key, click or button skips it): the room fades in from black while the view drifts
+  round to the start view, with the title **Quiet Restoration** and the tagline "A room to put back together, piece by
+  piece." Then the menu.
 
 - The **crosshair** says what a click would do, without text: a dot (nothing, including out of reach), a breathing
   ring (pick up / peel), a ring with ticks (put it here: on the wall, or down on free floor), a green popping ring
@@ -128,14 +137,15 @@ too big).
   it.
 - The **pause menu** (Esc / Start; also shown at the start, with Play): **Resume**, **Settings**, **Reset** (asks
   first, then puts every piece back where it lay at the start: same seeds, so the same scatter; finished sections
-  come down; the player stays put). The game is frozen while it's open. It works with the mouse, the keyboard
+  come down; the player stays put). The game is frozen and the music paused while it's open. Every menu action makes
+  the same soft click. It works with the mouse, the keyboard
   (arrows, Enter, Esc back) and a controller (d-pad / left stick, A, B back, LB/RB tabs, Start resumes). The settings
   panel keeps one size whichever tab shows.
 - **Settings** (saved between sessions; applied as they change):
   - Graphics: **field of view**, 50–100° (vertical), default 70°.
   - Audio: **music** and **sound effects** volume, default 70% and 80% (through the audio mixer, notes/audio.md).
-  - Controls: a page for **keyboard and mouse** and one for **controller**, picked by the device last used. Mouse
-    sensitivity / aim sensitivity (0.25–3×, default 1×), invert Y for each, and the list of bindings.
+  - Controls: **mouse sensitivity** and **controller sensitivity** (0.25–3×, default 1×), invert Y for each, and one
+    list of the bindings with a column for each (as in the table above).
 - A **debug overlay** (backtick) shows frame rate, build, seeds, piece states, the player's position, and what the aim
   and placement preview are.
 - **Sound effects** for every verb and outcome, and calm piano **music** (see notes/audio.md).

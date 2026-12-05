@@ -195,6 +195,7 @@ namespace StickerGame.Game
                 correct ? CorrectLift : MisplacedLift);
             view.Transform.localRotation = Quaternion.Euler(0f, 0f, 90f * group.Rotation);
             view.Transform.localScale = Vector3.one; // the hand shrinks big items
+            SetLayer(view, 0);
             // The shadow's offset is in wall space; undo the group's turn.
             Vector3 shadowOffset = Quaternion.Euler(0f, 0f, -90f * group.Rotation) * ShadowOffset;
             foreach (PieceView piece in view.Pieces)
@@ -274,6 +275,7 @@ namespace StickerGame.Game
             GroupView view = Get(groupId);
             view.MakeKinematic();
             view.Transform.SetParent(hand, true);
+            SetLayer(view, PlayerRig.HeldLayer); // drawn over everything, so it never sinks into a wall
             foreach (PieceView piece in view.Pieces)
             {
                 SetCurled(piece, null);
@@ -291,25 +293,34 @@ namespace StickerGame.Game
             view.Transform.SetParent(_parent, true);
             view.Transform.SetPositionAndRotation(position, FlatRotation(yaw, _session.GetGroup(groupId).Rotation));
             view.Transform.localScale = Vector3.one;
+            SetLayer(view, 0);
             SetLoosePhysics(view);
         }
 
         public static Quaternion FlatRotation(float yaw, int rotation) =>
             Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(90f, 0f, 0f) * Quaternion.Euler(0f, 0f, 90f * rotation);
 
-        /// <summary>Throws a group from where it is (in the hand) with a velocity.</summary>
-        public void Toss(int groupId, Vector3 velocity)
+        /// <summary>Throws a group from a pose in the room with a velocity.</summary>
+        public void Toss(int groupId, Vector3 position, Quaternion rotation, Vector3 velocity)
         {
             GroupView view = Get(groupId);
             view.Root.SetActive(true);
             view.Transform.SetParent(_parent, true);
+            view.Transform.SetPositionAndRotation(position, rotation);
             view.Transform.localScale = Vector3.one;
+            SetLayer(view, 0);
             SetLoosePhysics(view);
             view.MakeDynamic(velocity, new Vector3(UnityEngine.Random.Range(-3f, 3f), UnityEngine.Random.Range(-1f, 1f),
                 UnityEngine.Random.Range(-3f, 3f)));
             if (!view.Root.TryGetComponent(out SettleWatcher _))
                 view.Root.AddComponent<SettleWatcher>();
             view.Root.GetComponent<SettleWatcher>().Restart();
+        }
+
+        static void SetLayer(GroupView view, int layer)
+        {
+            foreach (Transform t in view.Root.GetComponentsInChildren<Transform>(true))
+                t.gameObject.layer = layer;
         }
 
         static void SetLoosePhysics(GroupView view)

@@ -49,8 +49,9 @@ namespace StickerGame.Game
                     material.SetFloat("_Smoothness", 0.1f);
                     break;
                 case StickerTexture.Glossy:
-                    material.SetFloat("_Smoothness", 0.88f);
-                    material.SetFloat("_Gloss", 1f);
+                    // Smooth enough for a soft sheen, not so smooth that the lights show as sharp spots.
+                    material.SetFloat("_Smoothness", 0.62f);
+                    material.SetFloat("_Gloss", 0.75f);
                     break;
                 case StickerTexture.Holographic:
                     material.SetFloat("_Smoothness", 0.75f);

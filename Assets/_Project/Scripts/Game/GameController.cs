@@ -15,6 +15,9 @@ namespace StickerGame.Game
     /// </summary>
     public sealed class GameController : MonoBehaviour
     {
+        /// <summary>The game's name, as the intro and the menu show it.</summary>
+        public const string Title = "Quiet Restoration";
+        const string Tagline = "A room to put back together, piece by piece.";
         /// <summary>Fixed, so the mural is cut the same way every session; the scatter changes each time.</summary>
         const ulong LevelSeed = 20261201;
         const float InspectDegreesPerPixel = 0.3f;
@@ -26,21 +29,27 @@ namespace StickerGame.Game
         const float StickPower = 5f;
         const float InspectStickDegreesPerSecond = 180f;
         /// <summary>
-        /// The held stack, bottom right. Laid out in screen terms (half screen heights from the centre; x right, y up),
-        /// so it looks the same at any field of view: the selected item on top, facing the player, the others below it
-        /// in hand order, each a step lower and tipped away so their art shows at an angle, with gaps between.
+        /// The held stack, bottom right. Laid out in screen terms (half screen heights; x in from the right edge, y up from
+        /// the centre), so it looks the same at any field of view and screen shape: the selected item on top, facing the
+        /// player, the others below it in hand order, each a step lower and tipped well away so their art shows at an
+        /// angle, with gaps between.
         /// </summary>
-        static readonly Vector2 StackTop = new Vector2(0.95f, -0.05f);
-        const float StackTopRadius = 0.14f;
+        static readonly Vector2 StackTopInset = new Vector2(0.42f, -0.02f);
+        const float StackTopRadius = 0.2f;
         const float StackTopDepth = 0.8f;
-        static readonly Quaternion StackTopRotation = Quaternion.Euler(12f, -14f, 0f);
-        const float StackBelowRadius = 0.1f;
-        /// <summary>Between the top item's lower edge and the first item below's.</summary>
-        const float StackFirstGap = 0.03f;
+        static readonly Quaternion StackTopRotation = Quaternion.Euler(10f, -12f, 0f);
+        const float StackBelowRadius = 0.14f;
+        /// <summary>From the top item's centre down to the first item below's (the items below are tipped, so look shorter).</summary>
+        const float StackFirstDrop = 0.31f;
         /// <summary>From one item below to the next: lower, a little to the right, a little further back.</summary>
-        static readonly Vector2 StackStep = new Vector2(0.03f, -0.19f);
+        static readonly Vector2 StackStep = new Vector2(0.03f, -0.17f);
         const float StackBelowDepth = 0.85f, StackDepthStep = 0.02f;
-        static readonly Quaternion StackBelowRotation = Quaternion.Euler(42f, -14f, 0f);
+        static readonly Quaternion StackBelowRotation = Quaternion.Euler(52f, -12f, 0f);
+        /// <summary>A dropped item starts this far out along the view (closer if something's right in front).</summary>
+        const float DropDistance = 0.4f;
+        /// <summary>The intro: how long it lasts, and how far the view turns (from the left, a little higher) to the start view.</summary>
+        const float IntroLength = 7f;
+        const float IntroYaw = -30f, IntroPitch = -6f;
 
         enum TargetKind
         {
@@ -99,8 +108,10 @@ namespace StickerGame.Game
         bool _padPlaying;
         /// <summary>When play last asked for the mouse; the browser may take a moment to capture it.</summary>
         float _lockRequestedAt = float.NegativeInfinity;
-        /// <summary>The device the player last touched (the menu's Controls tab and hints follow it).</summary>
-        bool _usingPad;
+        /// <summary>Seconds into the intro; negative when it isn't showing.</summary>
+        float _introTime = -1f;
+        float _introYaw, _introPitch;
+        GUIStyle _introTitle, _introTagline;
         float _handFlashUntil;
         bool _showDebug;
         float _fpsWindow, _fps, _worstFrameMs, _worstInWindow;
@@ -120,10 +131,7 @@ namespace StickerGame.Game
             _ready = true;
             string scenario = Argument("-scenario");
             if (scenario == null)
-            {
-                OpenMenu(silent: true);
-                _mixer.PlayMusic();
-            }
+                StartIntro();
             if (scenario != null)
             {
                 _scripted = true;
@@ -186,10 +194,47 @@ namespace StickerGame.Game
             _menu = new PauseMenu(_controls, _settings, Resume, () => _resetRequested = true, ApplySettings,
                 (name, volume) => _sfx.Play(name, volume, 0f));
             ApplySettings();
+            StartCoroutine(WarmUpShaders());
             SettleWatcher.Landed += OnLanded;
             _session.DrainEvents();
             Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; loaded in {loaded - started:F2} s, " +
                       $"art and views in {Time.realtimeSinceStartup - loaded:F2} s; scatter seed {scatterSeed}.");
+        }
+
+        /// <summary>
+        /// Draws one tiny quad with each effect material for a few frames, hidden under the intro (or the menu), so their
+        /// shaders are compiled now: in the browser a shader compiles the first time something uses it, which made the
+        /// first snap's glow (and the first ghost, the first finished section) hitch.
+        /// </summary>
+        IEnumerator WarmUpShaders()
+        {
+            var texture = new Texture2D(4, 4);
+            var root = new GameObject("Shader warm-up").transform;
+            root.SetParent(_player.Camera.transform, false);
+            Material glow = Materials.BorderGlow();
+            glow.SetTexture("_BaseMap", texture);
+            Material[] materials =
+            {
+                Materials.Ghost(texture), glow, Materials.Sparkle(texture), Materials.Shadow(texture),
+                Materials.Sticker(texture, StickerTexture.Glossy), Materials.Sticker(texture, StickerTexture.Glossy)
+            };
+            Mesh quad = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+            for (int i = 0; i < materials.Length; i++)
+            {
+                var go = new GameObject($"Warm-up {i}");
+                go.transform.SetParent(root, false);
+                go.transform.localPosition = new Vector3(0.002f * i, 0f, 0.3f);
+                go.transform.localScale = Vector3.one * 0.001f;
+                go.AddComponent<MeshFilter>().sharedMesh = quad;
+                go.AddComponent<MeshRenderer>().sharedMaterial = materials[i];
+            }
+            root.GetChild(materials.Length - 1).gameObject.layer = PlayerRig.HeldLayer; // the held items' camera too
+            for (int frame = 0; frame < 3; frame++)
+                yield return null;
+            Destroy(root.gameObject);
+            foreach (Material material in materials)
+                Destroy(material);
+            Destroy(texture);
         }
 
         /// <summary>
@@ -238,7 +283,11 @@ namespace StickerGame.Game
                 return;
 
             CountFrame();
-            NoteDevice();
+            if (_introTime >= 0f)
+            {
+                UpdateIntro();
+                return;
+            }
             if (_controls.Debug.WasPressedThisFrame())
                 _showDebug = !_showDebug;
             if (_resetRequested)
@@ -364,6 +413,7 @@ namespace StickerGame.Game
             Cursor.visible = true;
             _padPlaying = false;
             Time.timeScale = 0f;
+            _mixer.PauseMusic();
             if (!silent)
                 _sfx.Play("pause", 0.5f, 0f);
         }
@@ -395,21 +445,85 @@ namespace StickerGame.Game
 
         void ApplySettings()
         {
-            _player.Camera.fieldOfView = _settings.FieldOfView;
+            _player.SetFieldOfView(_settings.FieldOfView);
             _mixer.SetVolumes(_settings.MusicVolume, _settings.EffectsVolume);
         }
 
-        /// <summary>Notes whether the player last used a controller or the mouse and keyboard.</summary>
-        void NoteDevice()
+        // ------------------------------------------------------------------ intro
+
+        /// <summary>
+        /// The title sequence before the first menu: the room fades in from black while the view drifts slowly round to
+        /// the start view, and the title and tagline fade in and out. Any key, click or button skips it.
+        /// </summary>
+        void StartIntro()
         {
-            Gamepad pad = Gamepad.current;
-            if (pad != null && pad.wasUpdatedThisFrame && PadTouched(pad))
-                _usingPad = true;
-            else if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
-                     Mouse.current != null && (Mouse.current.leftButton.wasPressedThisFrame ||
-                                                Mouse.current.delta.ReadValue().sqrMagnitude > 9f))
-                _usingPad = false;
-            _menu.NoteDevice(_usingPad);
+            _introTime = 0f;
+            _introYaw = _player.Yaw;
+            _introPitch = _player.Pitch;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = false;
+            UpdateIntroView();
+        }
+
+        void UpdateIntro()
+        {
+            _introTime += Time.deltaTime;
+            UpdateIntroView();
+            bool skipped = !_scripted && _introTime > 0.3f &&
+                           (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
+                            Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame ||
+                            Gamepad.current != null && PadTouched(Gamepad.current));
+            if (_introTime < IntroLength && !skipped)
+                return;
+            _introTime = -1f;
+            _player.SetLook(_introYaw, _introPitch);
+            if (!_scripted)
+                OpenMenu(silent: true);
+        }
+
+        void UpdateIntroView()
+        {
+            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_introTime / IntroLength));
+            _player.SetLook(_introYaw + IntroYaw * (1f - t), _introPitch + IntroPitch * (1f - t));
+        }
+
+        /// <summary>Fades between a and b seconds into the intro (0 before, 1 after).</summary>
+        float IntroRamp(float a, float b) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, _introTime));
+
+        void DrawIntro(float scale)
+        {
+            if (_introTitle == null || _introTitle.fontSize != Mathf.RoundToInt(56f * scale))
+            {
+                _introTitle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = Mathf.RoundToInt(56f * scale), alignment = TextAnchor.MiddleCenter, wordWrap = false
+                };
+                _introTitle.normal.textColor = Color.white;
+                _introTagline = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(19f * scale), fontStyle = FontStyle.Italic };
+            }
+            // Black lifts over the first two seconds; at the end the room dims to the menu's veil, so the menu takes over smoothly.
+            float black = 1f - IntroRamp(0.2f, 2.4f);
+            float veil = Mathf.Max(black, 0.55f * IntroRamp(IntroLength - 1.2f, IntroLength));
+            GUI.color = new Color(0f, 0f, 0f, veil);
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+
+            float fadeOut = 1f - IntroRamp(IntroLength - 1.6f, IntroLength - 0.5f);
+            float title = IntroRamp(1.0f, 2.8f) * fadeOut;
+            float line = IntroRamp(2.0f, 3.6f);
+            float tagline = IntroRamp(2.8f, 4.2f) * fadeOut;
+            float middle = Screen.height * 0.44f;
+            var titleRect = new Rect(0, middle - 50f * scale, Screen.width, 80f * scale);
+            GUI.color = new Color(0f, 0f, 0f, 0.35f * title);
+            GUI.Label(new Rect(titleRect.x + 2f * scale, titleRect.y + 2f * scale, titleRect.width, titleRect.height), Title, _introTitle);
+            GUI.color = new Color(1f, 0.97f, 0.9f, title);
+            GUI.Label(titleRect, Title, _introTitle);
+            float lineWidth = 220f * scale * line;
+            GUI.color = new Color(1f, 0.85f, 0.55f, 0.8f * fadeOut * line);
+            GUI.DrawTexture(new Rect((Screen.width - lineWidth) / 2f, middle + 38f * scale, lineWidth, Mathf.Max(1f, 1.5f * scale)),
+                Texture2D.whiteTexture);
+            GUI.color = new Color(1f, 1f, 1f, 0.8f * tagline);
+            GUI.Label(new Rect(0, middle + 48f * scale, Screen.width, 40f * scale), Tagline, _introTagline);
+            GUI.color = Color.white;
         }
 
         static bool PadTouched(Gamepad pad)
@@ -674,7 +788,14 @@ namespace StickerGame.Game
                 return;
             Transform eye = _player.Camera.transform;
             int group = _session.Release();
-            _views.Toss(group, eye.forward * 2.4f + Vector3.up * 1.2f + _player.Velocity);
+            // It leaves from the middle of the view, not from the stack: the throw reads better from where the player
+            // looks. Something right in front (a wall) brings the start closer.
+            float distance = DropDistance;
+            if (Physics.Raycast(eye.position, eye.forward, out RaycastHit hit, DropDistance + 0.15f, ~(1 << PlayerRig.HeldLayer),
+                    QueryTriggerInteraction.Ignore))
+                distance = Mathf.Clamp(hit.distance - 0.15f, 0.12f, DropDistance);
+            Quaternion facing = eye.rotation * Quaternion.Euler(0f, 0f, 90f * _session.GetGroup(group).Rotation);
+            _views.Toss(group, eye.position + eye.forward * distance, facing, eye.forward * 2.4f + Vector3.up * 1.2f + _player.Velocity);
             _sfx.Play("toss", 0.7f);
         }
 
@@ -765,6 +886,7 @@ namespace StickerGame.Game
             float flash = Mathf.Clamp01((_handFlashUntil - Time.time) / 0.6f) * (0.5f + 0.5f * Mathf.Sin(Time.time * 30f));
             var flashColor = new Color(1f, 0.6f, 0.15f, 0.6f * flash);
             float step = Mathf.Clamp01(Time.deltaTime * 10f);
+            var stackTop = new Vector2(_player.Camera.aspect - StackTopInset.x, StackTopInset.y);
             for (int k = 0; k < hand.Count; k++)
             {
                 int id = hand[(selected + k) % hand.Count];
@@ -779,7 +901,7 @@ namespace StickerGame.Game
                 if (k == 0)
                 {
                     float t = Mathf.SmoothStep(0f, 1f, _inspectBlend);
-                    position = Vector3.Lerp(StackPoint(StackTop, StackTopDepth),
+                    position = Vector3.Lerp(StackPoint(stackTop, StackTopDepth),
                         new Vector3(0f, 0f, Mathf.Max(0.42f, radius * 1.9f)), t);
                     pose = Quaternion.Slerp(StackTopRotation, Quaternion.Euler(_inspectPitch, _inspectYaw, 0f), t);
                     scale = Mathf.Lerp(StackTopRadius * HalfHeight(StackTopDepth) / radius, 1f, t); // real size to inspect
@@ -787,8 +909,7 @@ namespace StickerGame.Game
                 else
                 {
                     float depth = StackBelowDepth + StackDepthStep * k;
-                    Vector2 at = StackTop + new Vector2(0f, -(StackTopRadius + StackFirstGap + StackBelowRadius)) +
-                                 StackStep * (k - 1);
+                    Vector2 at = stackTop + new Vector2(0f, -StackFirstDrop) + StackStep * (k - 1);
                     position = StackPoint(at, depth);
                     pose = StackBelowRotation;
                     scale = StackBelowRadius * HalfHeight(depth) / radius;
@@ -829,6 +950,11 @@ namespace StickerGame.Game
             }
 
             float scale = Mathf.Max(1f, Screen.height / 720f);
+            if (_introTime >= 0f)
+            {
+                DrawIntro(scale);
+                return;
+            }
             bool paused = _menu.IsOpen;
             if (!paused)
                 Reticle.Draw(_reticle, new Vector2(Screen.width / 2f, Screen.height / 2f), scale, Time.time, Time.time - _reticleSince);
@@ -1042,16 +1168,29 @@ namespace StickerGame.Game
                         game._menu.Open();
                         break;
                     case "settings":
-                        game._menu.ShowTab(PauseMenu.Tab.Controls, controllerPage: false);
-                        break;
-                    case "settings-pad":
-                        game._menu.ShowTab(PauseMenu.Tab.Controls, controllerPage: true);
+                        game._menu.ShowTab(PauseMenu.Tab.Controls);
                         break;
                     case "settings-audio":
-                        game._menu.ShowTab(PauseMenu.Tab.Audio, controllerPage: false);
+                        game._menu.ShowTab(PauseMenu.Tab.Audio);
                         break;
                     case "settings-graphics":
-                        game._menu.ShowTab(PauseMenu.Tab.Graphics, controllerPage: false);
+                        game._menu.ShowTab(PauseMenu.Tab.Graphics);
+                        break;
+                    case "intro":
+                        game.StartIntro();
+                        break;
+                    case "hand-wall":
+                        // Five held, nose to a wall: the stack must stay whole, drawn over the wall.
+                        Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.8f)), rotation: 1);
+                        Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
+                        Hold(game, LoosePieceNear(game, 2, new Vector2(0.3f, 0.5f)), rotation: 0);
+                        Hold(game, LoosePieceNear(game, 3, new Vector2(0.6f, 0.4f)), rotation: 2);
+                        Hold(game, LoosePieceNear(game, 1, new Vector2(0.2f, 0.3f)), rotation: 0);
+                        Face(game, wall: 2, new Vector2(40f, 30f), 0.3f);
+                        break;
+                    case "down":
+                        game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
+                        game._player.Turn(new Vector2(0f, -200f)); // as far down as the view goes
                         break;
                     case "reset-confirm":
                         game._menu.Open(PauseMenu.Page.ConfirmReset);

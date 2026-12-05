@@ -7,7 +7,7 @@ namespace StickerGame.Game
     /// <summary>
     /// The audio mixer (Resources/Audio/Mixer.mixer, made by Tools → Sticker Game → Create Audio Mixer): Master → Music,
     /// Effects. The volume settings drive the groups' exposed volumes (the only mixer property web builds support).
-    /// Also plays the music: one long track, looping.
+    /// Also plays the music: one long track, looping, paused while the pause menu is open.
     /// </summary>
     public sealed class Mixer
     {
@@ -17,6 +17,7 @@ namespace StickerGame.Game
 
         readonly AudioMixer _mixer;
         readonly AudioSource _music;
+        bool _musicStarted;
         public AudioMixerGroup Music { get; }
         public AudioMixerGroup Effects { get; }
 
@@ -34,7 +35,6 @@ namespace StickerGame.Game
             _music.loop = true;
             _music.playOnAwake = false;
             _music.spatialBlend = 0f;
-            _music.ignoreListenerPause = true;
             _music.outputAudioMixerGroup = Music;
         }
 
@@ -46,12 +46,19 @@ namespace StickerGame.Game
             return groups[0];
         }
 
-        /// <summary>Starts the music (a browser holds it back until the player first clicks or presses a key).</summary>
+        /// <summary>Starts the music, or carries on where it was paused.</summary>
         public void PlayMusic()
         {
-            if (!_music.isPlaying)
+            if (_music.isPlaying)
+                return;
+            if (_musicStarted)
+                _music.UnPause();
+            else
                 _music.Play();
+            _musicStarted = true;
         }
+
+        public void PauseMusic() => _music.Pause();
 
         /// <param name="music">0 (silent) to 1 (full), like the sliders.</param>
         public void SetVolumes(float music, float effects)

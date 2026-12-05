@@ -6,8 +6,8 @@ using UnityEngine.InputSystem;
 namespace StickerGame.Game
 {
     /// <summary>
-    /// The pause menu: Resume, Settings (Graphics, Audio, Controls with a keyboard and a controller page) and Reset
-    /// (after a confirmation). Drawn with IMGUI like the rest of the HUD. Works with the mouse (hover, click, drag
+    /// The pause menu: Resume, Settings (Graphics, Audio, Controls: both devices' settings and one list of the
+    /// bindings for both) and Reset (after a confirmation). Drawn with IMGUI like the rest of the HUD. Works with the mouse (hover, click, drag
     /// sliders), the keyboard (arrows, Enter, Esc) and a controller (d-pad or left stick, A, B, LB/RB for tabs, Start
     /// to resume; P or Esc open it from the keyboard). Settings apply as they change and are saved when the page is left.
     /// </summary>
@@ -53,7 +53,7 @@ namespace StickerGame.Game
             public string[] Options;
             public Func<int> GetIndex;
             public Action<int> SetIndex;
-            public (string Action, string Input)[] Rows;
+            public (string Action, string Keyboard, string Pad)[] Rows;
         }
 
         const float NavigateFirstRepeat = 0.4f;
@@ -72,8 +72,6 @@ namespace StickerGame.Game
         public bool IsOpen { get; private set; }
         public Page CurrentPage { get; private set; }
         public Tab CurrentTab { get; private set; }
-        /// <summary>Whether the Controls tab shows the controller page (follows the device in use).</summary>
-        public bool ControllerPage { get; private set; }
         /// <summary>False until play first starts: the menu then says "Play" instead of "Resume".</summary>
         public bool Started;
 
@@ -82,7 +80,6 @@ namespace StickerGame.Game
         float _repeatAt;
         int _dragging = -1;
         Vector2 _lastMouse;
-        bool _usingPad;
         float _scale = 1f;
         Rect[] _rects = Array.Empty<Rect>();
         GUIStyle _title, _label, _centered, _value, _cell, _cellStrong, _message;
@@ -92,6 +89,7 @@ namespace StickerGame.Game
         /// <param name="reset">Puts every piece back where it started.</param>
         /// <param name="apply">Applies the settings (field of view, volumes) after a change.</param>
         /// <param name="sound">Plays a sound effect (name, volume).</param>
+        /// <remarks>Every menu action (moving the focus, pressing, switching, toggling) makes the same soft click.</remarks>
         public PauseMenu(Controls controls, Settings settings, Action<bool> resume, Action reset, Action apply,
             Action<string, float> sound)
         {
@@ -118,11 +116,10 @@ namespace StickerGame.Game
         }
 
         /// <summary>For screenshots: shows a settings tab.</summary>
-        public void ShowTab(Tab tab, bool controllerPage)
+        public void ShowTab(Tab tab)
         {
             Open(Page.Settings);
             CurrentTab = tab;
-            ControllerPage = controllerPage;
         }
 
         void Go(Page page)
@@ -132,23 +129,15 @@ namespace StickerGame.Game
             CurrentPage = page;
             _focus = 0; // on the reset page that's Cancel
             _dragging = -1;
-            if (page == Page.Settings)
-                ControllerPage = _usingPad;
         }
 
-        /// <summary>The device the player last used: the Controls tab follows it, and so do the hints.</summary>
-        public void NoteDevice(bool pad)
-        {
-            if (pad != _usingPad && IsOpen && CurrentPage == Page.Settings)
-                ControllerPage = pad;
-            _usingPad = pad;
-        }
+        void Click() => _sound("cycle", 0.4f);
 
         // ------------------------------------------------------------------ items
 
-        List<Item> Items() => Items(CurrentTab, ControllerPage);
+        List<Item> Items() => Items(CurrentTab);
 
-        List<Item> Items(Tab tab, bool controllerPage)
+        List<Item> Items(Tab tab)
         {
             var items = new List<Item>();
             switch (CurrentPage)
@@ -188,25 +177,13 @@ namespace StickerGame.Game
                                 v => _settings.EffectsVolume = v, Percent));
                             break;
                         case Tab.Controls:
-                            items.Add(new Item
-                            {
-                                Kind = Kind.Tabs, Options = new[] { "Keyboard and mouse", "Controller" },
-                                GetIndex = () => ControllerPage ? 1 : 0, SetIndex = i => ControllerPage = i == 1
-                            });
-                            if (controllerPage)
-                            {
-                                items.Add(Slider("Aim sensitivity", Settings.MinSensitivity, Settings.MaxSensitivity, 0.05f,
-                                    () => _settings.PadSensitivity, v => _settings.PadSensitivity = v, Times));
-                                items.Add(Toggle("Invert Y", () => _settings.PadInvertY, on => _settings.PadInvertY = on));
-                                items.Add(new Item { Kind = Kind.Table, Rows = Controls.PadMap });
-                            }
-                            else
-                            {
-                                items.Add(Slider("Mouse sensitivity", Settings.MinSensitivity, Settings.MaxSensitivity, 0.05f,
-                                    () => _settings.MouseSensitivity, v => _settings.MouseSensitivity = v, Times));
-                                items.Add(Toggle("Invert Y", () => _settings.MouseInvertY, on => _settings.MouseInvertY = on));
-                                items.Add(new Item { Kind = Kind.Table, Rows = Controls.KeyboardMap });
-                            }
+                            items.Add(Slider("Mouse sensitivity", Settings.MinSensitivity, Settings.MaxSensitivity, 0.05f,
+                                () => _settings.MouseSensitivity, v => _settings.MouseSensitivity = v, Times));
+                            items.Add(Toggle("Invert Y (mouse)", () => _settings.MouseInvertY, on => _settings.MouseInvertY = on));
+                            items.Add(Slider("Controller sensitivity", Settings.MinSensitivity, Settings.MaxSensitivity, 0.05f,
+                                () => _settings.PadSensitivity, v => _settings.PadSensitivity = v, Times));
+                            items.Add(Toggle("Invert Y (controller)", () => _settings.PadInvertY, on => _settings.PadInvertY = on));
+                            items.Add(new Item { Kind = Kind.Table, Rows = Controls.Map });
                             break;
                     }
                     items.Add(Button("Back", _ => Go(Page.Main)));
@@ -262,7 +239,7 @@ namespace StickerGame.Game
             {
                 if (CurrentPage != Page.Main)
                 {
-                    _sound("cycle", 0.4f);
+                    Click();
                     Go(Page.Main);
                 }
                 // The web player can only capture the mouse on a click, so Esc doesn't resume there.
@@ -278,7 +255,7 @@ namespace StickerGame.Game
                     int by = _controls.TabNext.WasPressedThisFrame() ? 1 : -1;
                     CurrentTab = (Tab)(((int)CurrentTab + by + tabs) % tabs);
                     _focus = 0;
-                    _sound("cycle", 0.4f);
+                    Click();
                     return;
                 }
             }
@@ -312,7 +289,7 @@ namespace StickerGame.Game
                     next = (next - direction.y + items.Count) % items.Count;
                 while (!Focusable(items[next]));
                 _focus = next;
-                _sound("cycle", 0.3f);
+                Click();
                 return;
             }
             switch (focused.Kind)
@@ -321,18 +298,23 @@ namespace StickerGame.Game
                     float before = focused.Get();
                     focused.Set(before + direction.x * focused.Step);
                     if (!Mathf.Approximately(before, focused.Get()))
-                        _sound(focused.Label == "Sound effects" ? "stick" : "cycle", 0.4f);
+                    {
+                        if (focused.Label == "Sound effects")
+                            _sound("stick", 0.4f); // hear the new level
+                        else
+                            Click();
+                    }
                     break;
                 case Kind.Toggle:
                     focused.SetOn(direction.x > 0);
-                    _sound("rotate", 0.4f);
+                    Click();
                     break;
                 case Kind.Tabs:
                     int index = Mathf.Clamp(focused.GetIndex() + direction.x, 0, focused.Options.Length - 1);
                     if (index != focused.GetIndex())
                     {
                         focused.SetIndex(index);
-                        _sound("cycle", 0.4f);
+                        Click();
                     }
                     break;
             }
@@ -343,16 +325,16 @@ namespace StickerGame.Game
             switch (item.Kind)
             {
                 case Kind.Button:
-                    _sound("rotate", 0.5f);
+                    Click();
                     item.Press(pad);
                     break;
                 case Kind.Toggle:
                     item.SetOn(!item.GetOn());
-                    _sound("rotate", 0.4f);
+                    Click();
                     break;
                 case Kind.Tabs:
                     item.SetIndex((item.GetIndex() + 1) % item.Options.Length);
-                    _sound("cycle", 0.4f);
+                    Click();
                     break;
             }
         }
@@ -376,7 +358,7 @@ namespace StickerGame.Game
             Box(panel, new Color(0.1f, 0.11f, 0.14f, 0.95f), 16f * scale);
             GUI.Label(title, CurrentPage switch
             {
-                Page.Main => Started ? "Paused" : "Sticker Game",
+                Page.Main => Started ? "Paused" : GameController.Title,
                 Page.ConfirmReset => "Reset the room?",
                 _ => "Settings"
             }, _title);
@@ -396,15 +378,14 @@ namespace StickerGame.Game
         void Layout(List<Item> items, out Rect panel, out Rect title, out Rect message)
         {
             float s = _scale;
-            float width = Mathf.Min((CurrentPage == Page.Settings ? 620f : 440f) * s, Screen.width * 0.92f);
+            float width = Mathf.Min((CurrentPage == Page.Settings ? 700f : 440f) * s, Screen.width * 0.92f);
             float gap = RowGap * s, pad = 24f * s;
             float titleHeight = 56f * s;
             float messageHeight = CurrentPage == Page.ConfirmReset ? 96f * s : 0f;
             float content = ContentHeight(items);
             if (CurrentPage == Page.Settings)
                 foreach (Tab tab in (Tab[])Enum.GetValues(typeof(Tab)))
-                foreach (bool controllerPage in new[] { false, true })
-                    content = Mathf.Max(content, ContentHeight(Items(tab, controllerPage)));
+                    content = Mathf.Max(content, ContentHeight(Items(tab)));
             float height = pad * 0.6f + titleHeight + messageHeight + content + pad;
             panel = new Rect((Screen.width - width) / 2f, Mathf.Max(8f * s, (Screen.height - height) / 2f), width, height);
             title = new Rect(panel.x, panel.y + pad * 0.6f, width, titleHeight);
@@ -433,7 +414,7 @@ namespace StickerGame.Game
         }
 
         float Height(Item item, float row) =>
-            item.Kind == Kind.Table ? item.Rows.Length * TableLine * _scale + 8f * _scale : row;
+            item.Kind == Kind.Table ? (item.Rows.Length + 1) * TableLine * _scale + 8f * _scale : row; // + the header
 
         void HandleMouse(List<Item> items)
         {
@@ -469,7 +450,7 @@ namespace StickerGame.Game
                             if (index != item.GetIndex())
                             {
                                 item.SetIndex(index);
-                                _sound("cycle", 0.4f);
+                                Click();
                             }
                             break;
                         default:
@@ -561,15 +542,22 @@ namespace StickerGame.Game
                 }
                 case Kind.Table:
                 {
+                    // Three columns: the action, then mouse and keyboard, then controller, under a header line.
                     float line = TableLine * s;
+                    float keyboardAt = rect.width * 0.27f, padAt = rect.width * 0.70f;
+                    var header = new Rect(rect.x, rect.y + 4f * s, rect.width, line);
+                    var faint = new Color(1f, 1f, 1f, 0.5f);
+                    Text(new Rect(header.x + keyboardAt, header.y, padAt - keyboardAt, line), "Mouse and keyboard", _cell, faint);
+                    Text(new Rect(header.x + padAt, header.y, rect.width - padAt, line), "Controller", _cell, faint);
                     for (int i = 0; i < item.Rows.Length; i++)
                     {
-                        var r = new Rect(rect.x, rect.y + 4f * s + i * line, rect.width, line);
+                        var r = new Rect(rect.x, header.yMax + i * line, rect.width, line);
                         if (i % 2 == 0)
                             Box(r, new Color(1f, 1f, 1f, 0.04f), 6f * s);
-                        (string action, string input) = item.Rows[i];
-                        Text(new Rect(r.x + 12f * s, r.y, r.width * 0.4f, r.height), action, _cell, new Color(1f, 1f, 1f, 0.72f));
-                        Text(new Rect(r.x + r.width * 0.42f, r.y, r.width * 0.58f - 12f * s, r.height), input, _cellStrong, Color.white);
+                        (string action, string keyboard, string pad) = item.Rows[i];
+                        Text(new Rect(r.x + 12f * s, r.y, keyboardAt - 16f * s, r.height), action, _cell, new Color(1f, 1f, 1f, 0.72f));
+                        Text(new Rect(r.x + keyboardAt, r.y, padAt - keyboardAt - 8f * s, r.height), keyboard, _cellStrong, Color.white);
+                        Text(new Rect(r.x + padAt, r.y, rect.width - padAt - 12f * s, r.height), pad, _cellStrong, Color.white);
                     }
                     break;
                 }

@@ -12,7 +12,9 @@ in Unity's Audio Mixer window if needed, keeping the group and parameter names.
 
 Copied from the Imphenzia *Universal Sound FX* library (`~/game-dev/resources/imphenzia-universal-sound-fx`) into
 `Assets/_Project/Resources/Audio/`, renamed by what they're for. `Sfx` plays them; numbered names (`pickup-1`,
-`pickup-2`) are variants picked at random, and every play is nudged ±5% in pitch.
+`pickup-2`) are variants picked at random, and every play is nudged ±5% in pitch. `SoundImport` (an
+`AssetPostprocessor` for `Resources/Audio/`) makes them **decompress on load and preload** with the game: loading a
+sound on its first play made the game hitch then.
 
 | Sound | When | Source file |
 | --- | --- | --- |
@@ -32,7 +34,7 @@ Copied from the Imphenzia *Universal Sound FX* library (`~/game-dev/resources/im
 | set-down | setting a sticker down | CARDS/CARDS_Deal_02_RR1 |
 | pause, resume | pausing and resuming | USER_INTERFACES/Appear_Disappear/UI_3_Clicks_01_Disappear, _Appear |
 
-The pause menu reuses some: cycle (moving the focus, switching tabs), rotate (pressing a button, toggling), stick
+The pause menu reuses some: cycle for every menu action (moving the focus, pressing, switching tabs, toggling), stick
 (previewing the sound effects level), toss (the room reset).
 
 Picked by name and length, not by ear: swap any that sound wrong.
@@ -40,7 +42,7 @@ Picked by name and length, not by ear: swap any that sound wrong.
 ## Music
 
 `Assets/_Project/Resources/Music/calm-piano.mp3` (Fabian's pick, ~10 min, loops), played by `Mixer` through the Music
-group from the title menu on (a browser holds audio back until the first click or key press). Import settings, set by
+group from when play first starts, **paused while the pause menu is open** (it carries on where it stopped). Import settings, set by
 `MusicImport` (an `AssetPostprocessor` for anything under `Resources/Music/`): desktop builds **stream** it from disk
 (Standalone override); the default, which web builds use, is **compressed in memory**, because web builds can't stream
 and Unity recommends that for web music (the importer refuses a web override set from script). Web builds may click

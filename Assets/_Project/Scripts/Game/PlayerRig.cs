@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
 
 namespace StickerGame.Game
 {
@@ -34,30 +35,20 @@ namespace StickerGame.Game
         public readonly InputAction TabPrevious = new InputAction("Previous tab", InputActionType.Button, "<Gamepad>/leftShoulder");
         public readonly InputAction TabNext = new InputAction("Next tab", InputActionType.Button, "<Gamepad>/rightShoulder");
 
-        /// <summary>The mouse and keyboard bindings as the menu lists them; keep in step with the bindings below.</summary>
-        public static readonly (string Action, string Input)[] KeyboardMap =
+        /// <summary>
+        /// The bindings as the menu lists them: action, mouse and keyboard, controller (Xbox names). Keep in step with
+        /// the bindings below.
+        /// </summary>
+        public static readonly (string Action, string Keyboard, string Pad)[] Map =
         {
-            ("Move", "WASD / arrow keys"),
-            ("Look", "Mouse"),
-            ("Pick up / Place", "Left click"),
-            ("Rotate", "Q / E"),
-            ("Cycle pieces", "Z / X or scroll wheel"),
-            ("Inspect", "Right mouse button (hold)"),
-            ("Drop", "G"),
-            ("Pause", "Esc / P")
-        };
-
-        /// <summary>The controller bindings as the menu lists them (Xbox names); keep in step with the bindings below.</summary>
-        public static readonly (string Action, string Input)[] PadMap =
-        {
-            ("Move", "Left stick"),
-            ("Look", "Right stick"),
-            ("Pick up / Place", "A"),
-            ("Rotate", "LB / RB"),
-            ("Cycle pieces", "LT / RT"),
-            ("Inspect", "Y (hold; right stick tilts)"),
-            ("Drop", "X"),
-            ("Pause", "Start")
+            ("Move", "W · A · S · D / arrow keys", "Left stick"),
+            ("Look", "Mouse", "Right stick"),
+            ("Pick up / Place", "Left click", "A"),
+            ("Rotate", "Q · E", "LB · RB"),
+            ("Cycle pieces", "Z · X / scroll wheel", "LT · RT"),
+            ("Inspect", "Right mouse button", "Y"),
+            ("Drop", "G", "X"),
+            ("Pause", "Esc / P", "Start")
         };
 
         public Controls()
@@ -121,14 +112,25 @@ namespace StickerGame.Game
         }
     }
 
-    /// <summary>First-person body: a character controller, the camera, and the hand anchor held items hang from.</summary>
+    /// <summary>
+    /// First-person body: a character controller, the camera, and the hand anchor held items hang from. Held items are
+    /// on their own layer, drawn by an overlay camera after the room (with the depth cleared), so they stay whole even
+    /// with the player's nose against a wall.
+    /// </summary>
     public sealed class PlayerRig : MonoBehaviour
     {
+        /// <summary>The layer of held items (an unnamed user layer; only the cameras' masks use it).</summary>
+        public const int HeldLayer = 8;
+
         const float EyeHeight = 1.55f;
         const float BodyHeight = 1.6f;
         const float Speed = 2.2f;
+        /// <summary>The view can turn straight down (and straight up).</summary>
+        const float MaxPitch = 90f;
 
         public Camera Camera { get; private set; }
+        /// <summary>Draws only the held items, over the room.</summary>
+        public Camera HeldCamera { get; private set; }
         public CharacterController Controller { get; private set; }
         /// <summary>Held items hang here; the game moves it between the hand pose and the inspect pose.</summary>
         public Transform Hand { get; private set; }
@@ -153,15 +155,25 @@ namespace StickerGame.Game
             cameraGo.transform.SetParent(go.transform, false);
             cameraGo.transform.localPosition = new Vector3(0f, EyeHeight, 0f);
             rig.Camera = cameraGo.AddComponent<Camera>();
-            rig.Camera.fieldOfView = 70f;
-            // As far out as the hand allows (held stickers are 0.4 m or more away; the body keeps 0.22 m from walls):
-            // depth precision near the floor and walls depends on it, and stickers sit only 1 mm off them.
+            // As far out as the body allows (it keeps 0.22 m from walls; held stickers have their own camera): depth
+            // precision near the floor and walls depends on it, and stickers sit only 1 mm off them.
             rig.Camera.nearClipPlane = 0.1f;
             rig.Camera.farClipPlane = 30f;
             rig.Camera.clearFlags = CameraClearFlags.SolidColor;
             rig.Camera.backgroundColor = new Color(0.1f, 0.1f, 0.12f);
+            rig.Camera.cullingMask = ~(1 << HeldLayer);
             cameraGo.tag = "MainCamera";
             cameraGo.AddComponent<AudioListener>();
+
+            var heldGo = new GameObject("Held camera");
+            heldGo.transform.SetParent(cameraGo.transform, false);
+            rig.HeldCamera = heldGo.AddComponent<Camera>();
+            rig.HeldCamera.cullingMask = 1 << HeldLayer;
+            rig.HeldCamera.nearClipPlane = 0.05f;
+            rig.HeldCamera.farClipPlane = 3f;
+            rig.HeldCamera.GetUniversalAdditionalCameraData().renderType = CameraRenderType.Overlay;
+            rig.Camera.GetUniversalAdditionalCameraData().cameraStack.Add(rig.HeldCamera);
+            rig.SetFieldOfView(70f);
 
             // A faint light from the player's head, so glossy and holographic stickers catch highlights up close.
             var headLight = new GameObject("Head light").AddComponent<Light>();
@@ -180,6 +192,13 @@ namespace StickerGame.Game
             return rig;
         }
 
+        /// <summary>The vertical field of view, in degrees, for both cameras.</summary>
+        public void SetFieldOfView(float degrees)
+        {
+            Camera.fieldOfView = degrees;
+            HeldCamera.fieldOfView = degrees;
+        }
+
         public void SetPose(Vector3 position, float yaw, float pitch)
         {
             Controller.enabled = false;
@@ -187,6 +206,14 @@ namespace StickerGame.Game
             Controller.enabled = true;
             Yaw = yaw;
             Pitch = pitch;
+            ApplyLook();
+        }
+
+        /// <summary>Sets where the view points, in degrees (the pitch is limited as for <see cref="Turn"/>).</summary>
+        public void SetLook(float yaw, float pitch)
+        {
+            Yaw = yaw;
+            Pitch = Mathf.Clamp(pitch, -MaxPitch, MaxPitch);
             ApplyLook();
         }
 
@@ -203,7 +230,7 @@ namespace StickerGame.Game
         public void Turn(Vector2 degrees)
         {
             Yaw += degrees.x;
-            Pitch = Mathf.Clamp(Pitch - degrees.y, -85f, 85f);
+            Pitch = Mathf.Clamp(Pitch - degrees.y, -MaxPitch, MaxPitch);
             ApplyLook();
         }
 

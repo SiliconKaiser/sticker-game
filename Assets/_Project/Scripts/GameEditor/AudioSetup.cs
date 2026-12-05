@@ -113,4 +113,25 @@ namespace StickerGame.GameEditor
                 throw new InvalidOperationException($"Couldn't set the desktop audio settings for {assetPath}.");
         }
     }
+
+    /// <summary>
+    /// Sound effects (Resources/Audio) load their data with the game, decompressed, instead of on first play: loading
+    /// a sound the first time it plays made the game hitch then (the first snap, the first pickup).
+    /// </summary>
+    public sealed class SoundImport : AssetPostprocessor
+    {
+        public override uint GetVersion() => 1;
+
+        void OnPreprocessAudio()
+        {
+            if (!assetPath.Contains("/Resources/Audio/"))
+                return;
+            var importer = (AudioImporter)assetImporter;
+            AudioImporterSampleSettings settings = importer.defaultSampleSettings;
+            settings.loadType = AudioClipLoadType.DecompressOnLoad;
+            settings.preloadAudioData = true;
+            importer.defaultSampleSettings = settings;
+            importer.loadInBackground = false;
+        }
+    }
 }
