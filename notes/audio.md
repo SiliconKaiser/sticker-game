@@ -27,8 +27,8 @@ Copied from the Imphenzia *Universal Sound FX* library (`~/game-dev/resources/im
 | nope | a click that can't do anything (blocked, too far, hands full) | USER_INTERFACES/Errors/UI_Error_Subtle |
 | rotate | turning the held sticker | USER_INTERFACES/Clicks_Taps/UI_Click_Tap_05 |
 | cycle | switching held sticker | USER_INTERFACES/Clicks_Taps/UI_Click_Subtle |
-| toss | tossing | WHOOSHES/Air/WHOOSH_Air_Fast_Subtle_RR1 |
-| land | a tossed sticker first hits something (placed in 3D, louder when faster) | THUDS_THUMPS/THUD_Subtle_Muted_01 |
+| toss | dropping (the Drop key) | WHOOSHES/Air/WHOOSH_Air_Fast_Subtle_RR1 |
+| land | a dropped sticker first hits something (placed in 3D, louder when faster) | THUDS_THUMPS/THUD_Subtle_Muted_01 |
 | set-down | setting a sticker down | CARDS/CARDS_Deal_02_RR1 |
 | pause, resume | pausing and resuming | USER_INTERFACES/Appear_Disappear/UI_3_Clicks_01_Disappear, _Appear |
 

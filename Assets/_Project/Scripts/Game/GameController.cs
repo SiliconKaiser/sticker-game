@@ -25,8 +25,22 @@ namespace StickerGame.Game
         const float StickLinearShare = 0.05f;
         const float StickPower = 5f;
         const float InspectStickDegreesPerSecond = 180f;
-        static readonly Vector3 HandPosition = new Vector3(0.3f, -0.3f, 0.72f);
-        static readonly Quaternion HandRotation = Quaternion.Euler(12f, -14f, 0f);
+        /// <summary>
+        /// The held stack, bottom right. Laid out in screen terms (half screen heights from the centre; x right, y up),
+        /// so it looks the same at any field of view: the selected item on top, facing the player, the others below it
+        /// in hand order, each a step lower and tipped away so their art shows at an angle, with gaps between.
+        /// </summary>
+        static readonly Vector2 StackTop = new Vector2(0.95f, -0.05f);
+        const float StackTopRadius = 0.14f;
+        const float StackTopDepth = 0.8f;
+        static readonly Quaternion StackTopRotation = Quaternion.Euler(12f, -14f, 0f);
+        const float StackBelowRadius = 0.1f;
+        /// <summary>Between the top item's lower edge and the first item below's.</summary>
+        const float StackFirstGap = 0.03f;
+        /// <summary>From one item below to the next: lower, a little to the right, a little further back.</summary>
+        static readonly Vector2 StackStep = new Vector2(0.03f, -0.19f);
+        const float StackBelowDepth = 0.85f, StackDepthStep = 0.02f;
+        static readonly Quaternion StackBelowRotation = Quaternion.Euler(42f, -14f, 0f);
 
         enum TargetKind
         {
@@ -262,16 +276,14 @@ namespace StickerGame.Game
             else if (!_scripted)
             {
                 _player.Turn(mouse * LookDegreesPerPixel + stick * StickDegreesPerSecond);
-                if (_controls.Crouch.WasPressedThisFrame())
-                    _player.ToggleCrouch();
                 _player.Move(_controls.Move.ReadValue<Vector2>(), Time.deltaTime);
             }
 
             Refresh();
             if (!_inspecting && _controls.Click.WasPressedThisFrame())
                 Click();
-            if (!_inspecting && _controls.Toss.WasPressedThisFrame())
-                Toss();
+            if (!_inspecting && _controls.Drop.WasPressedThisFrame())
+                Drop();
             ProcessEvents();
             UpdateHand();
         }
@@ -458,9 +470,6 @@ namespace StickerGame.Game
             float scroll = _controls.Scroll.ReadValue<float>();
             if (Mathf.Abs(scroll) > 0.01f)
                 _session.Cycle(scroll > 0 ? -1 : 1);
-            for (int i = 0; i < _controls.Slots.Length; i++)
-                if (_controls.Slots[i].WasPressedThisFrame())
-                    _session.SelectSlot(i);
             if (_session.SelectedSlot != before)
                 _sfx.Play("cycle", 0.6f);
         }
@@ -565,15 +574,13 @@ namespace StickerGame.Game
                     if (_target.Group >= 0 && _session.GetGroup(_target.Group).State == GroupState.Misplaced)
                     {
                         if (_target.DistanceMm > _config.ReachMm)
-                            return _target.DistanceMm < 3000 ? ReticleKind.Far : ReticleKind.Idle;
+                            return ReticleKind.Idle;
                         return _session.HandFull ? ReticleKind.HandFull : ReticleKind.Grab;
                     }
                     if (!holding)
                         return ReticleKind.Idle;
                     switch (_preview.Kind)
                     {
-                        case PlacementKind.OutOfReach:
-                            return _target.DistanceMm < 3000 ? ReticleKind.Far : ReticleKind.Idle;
                         case PlacementKind.Blocked:
                         case PlacementKind.Invalid:
                             return ReticleKind.Blocked;
@@ -582,12 +589,11 @@ namespace StickerGame.Game
                     }
                 case TargetKind.Loose:
                     if (_target.DistanceMm > _config.PickupReachMm)
-                        return _target.DistanceMm < 3500 ? ReticleKind.Far : ReticleKind.Idle;
-                    if (!_session.HandFull)
-                        return ReticleKind.Grab;
-                    return ReticleKind.SetDown; // hands full: a click sets the held one down on it
+                        return ReticleKind.Idle;
+                    return _session.HandFull ? ReticleKind.HandFull : ReticleKind.Grab;
                 case TargetKind.Surface:
-                    return holding && _target.DistanceMm <= _config.PickupReachMm ? ReticleKind.SetDown : ReticleKind.Idle;
+                    // Free floor or table: a click puts the held sticker down there.
+                    return holding && _target.DistanceMm <= _config.PickupReachMm ? ReticleKind.Place : ReticleKind.Idle;
                 default:
                     return ReticleKind.Idle;
             }
@@ -618,10 +624,11 @@ namespace StickerGame.Game
                 case TargetKind.Loose:
                     if (_target.DistanceMm > _config.PickupReachMm)
                         return;
-                    if (!_session.HandFull)
-                        _session.PickUp(_target.Group, SeenRotation(_target.Group));
+                    // With full hands nothing is dropped to make room: only Drop or a click on free floor puts one down.
+                    if (_session.HandFull)
+                        HandsFull();
                     else
-                        SetDown(_target.Point, _target.Normal);
+                        _session.PickUp(_target.Group, SeenRotation(_target.Group));
                     return;
                 case TargetKind.Surface:
                     if (_session.SelectedSlot >= 0 && _target.DistanceMm <= _config.PickupReachMm)
@@ -653,19 +660,18 @@ namespace StickerGame.Game
             _sfx.Play("set-down", 0.8f);
         }
 
-        /// <summary>A click that needs a free hand: a soft "no" and the hand bar flashes.</summary>
+        /// <summary>A click that needs a free hand: a soft "no" and the held stack flashes.</summary>
         void HandsFull()
         {
             _sfx.Play("nope", 0.6f);
             _handFlashUntil = Time.time + 0.6f;
         }
 
-        void Toss()
+        /// <summary>Drops the selected item: it falls from the hand, a little forward.</summary>
+        void Drop()
         {
             if (_session.SelectedSlot < 0)
                 return;
-            GroupView view = _views.Get(_session.SelectedGroup);
-            view.Root.SetActive(true);
             Transform eye = _player.Camera.transform;
             int group = _session.Release();
             _views.Toss(group, eye.forward * 2.4f + Vector3.up * 1.2f + _player.Velocity);
@@ -741,35 +747,74 @@ namespace StickerGame.Game
                 _sfx.Play(name, volume);
         }
 
-        /// <summary>Shows the selected held item in the hand (or up close while inspecting); hides the others.</summary>
+        /// <summary>
+        /// Poses the held items as a stack in the bottom right: the selected one on top, facing the player (or up close
+        /// while inspecting), the rest below it in hand order. Cycling moves them round the stack. The selected one stays
+        /// there while its ghost shows on the wall. A click that needed a free hand flashes them amber.
+        /// </summary>
         void UpdateHand()
         {
-            int selected = _session.SelectedGroup;
-            bool onWall = _preview.HasPose;
-            foreach (int id in _session.Hand)
-                _views.Get(id).Root.SetActive(id == selected && !onWall);
-            if (selected < 0)
-                return;
-
-            Group group = _session.GetGroup(selected);
-            float radius = Mathf.Sqrt(group.CellCount) * _cell * 0.6f;
+            int selected = _session.SelectedSlot;
+            IReadOnlyList<int> hand = _session.Hand;
             _inspectBlend = Mathf.MoveTowards(_inspectBlend, _inspecting ? 1f : 0f, Time.deltaTime * 5f);
             if (!_inspecting)
             {
                 _inspectYaw = Mathf.MoveTowards(_inspectYaw, 0f, Time.deltaTime * 200f);
                 _inspectPitch = Mathf.MoveTowards(_inspectPitch, 0f, Time.deltaTime * 200f);
             }
-            Vector3 hand = HandPosition + new Vector3(radius * 0.5f, -radius * 0.4f, radius);
-            Vector3 inspect = new Vector3(0f, 0f, Mathf.Max(0.42f, radius * 1.9f));
-            float t = Mathf.SmoothStep(0f, 1f, _inspectBlend);
-            _player.Hand.localPosition = Vector3.Lerp(hand, inspect, t);
-            _player.Hand.localRotation = Quaternion.Slerp(HandRotation, Quaternion.Euler(_inspectPitch, _inspectYaw, 0f), t);
+            float flash = Mathf.Clamp01((_handFlashUntil - Time.time) / 0.6f) * (0.5f + 0.5f * Mathf.Sin(Time.time * 30f));
+            var flashColor = new Color(1f, 0.6f, 0.15f, 0.6f * flash);
+            float step = Mathf.Clamp01(Time.deltaTime * 10f);
+            for (int k = 0; k < hand.Count; k++)
+            {
+                int id = hand[(selected + k) % hand.Count];
+                Group group = _session.GetGroup(id);
+                GroupView view = _views.Get(id);
+                view.Root.SetActive(true);
+                _views.Highlight(id, flashColor);
+                float radius = Radius(group);
+                Vector3 position;
+                Quaternion pose;
+                float scale;
+                if (k == 0)
+                {
+                    float t = Mathf.SmoothStep(0f, 1f, _inspectBlend);
+                    position = Vector3.Lerp(StackPoint(StackTop, StackTopDepth),
+                        new Vector3(0f, 0f, Mathf.Max(0.42f, radius * 1.9f)), t);
+                    pose = Quaternion.Slerp(StackTopRotation, Quaternion.Euler(_inspectPitch, _inspectYaw, 0f), t);
+                    scale = Mathf.Lerp(StackTopRadius * HalfHeight(StackTopDepth) / radius, 1f, t); // real size to inspect
+                }
+                else
+                {
+                    float depth = StackBelowDepth + StackDepthStep * k;
+                    Vector2 at = StackTop + new Vector2(0f, -(StackTopRadius + StackFirstGap + StackBelowRadius)) +
+                                 StackStep * (k - 1);
+                    position = StackPoint(at, depth);
+                    pose = StackBelowRotation;
+                    scale = StackBelowRadius * HalfHeight(depth) / radius;
+                }
+                Transform root = view.Transform;
+                root.localPosition = Vector3.Lerp(root.localPosition, position, step);
+                root.localRotation = Quaternion.Slerp(root.localRotation, pose * Quaternion.Euler(0f, 0f, 90f * group.Rotation), step);
+                root.localScale = Vector3.Lerp(root.localScale, Vector3.one * scale, step);
+            }
+        }
 
-            Transform root = _views.Get(selected).Transform;
-            float step = Time.deltaTime * 8f;
-            root.localPosition = Vector3.Lerp(root.localPosition, Vector3.zero, step);
-            root.localRotation = Quaternion.Slerp(root.localRotation, Quaternion.Euler(0f, 0f, 90f * group.Rotation), step);
-            root.localScale = Vector3.one;
+        /// <summary>Half the screen's height, in metres, at a distance in front of the camera.</summary>
+        float HalfHeight(float depth) => depth * Mathf.Tan(_player.Camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+
+        /// <summary>A point in camera space at a depth, given in half screen heights from the screen's centre.</summary>
+        Vector3 StackPoint(Vector2 screen, float depth) => new Vector3(screen.x * HalfHeight(depth), screen.y * HalfHeight(depth), depth);
+
+        /// <summary>How far a group's cells reach from its centroid cell, in metres.</summary>
+        float Radius(Group group)
+        {
+            Int2 c = group.Centroid;
+            int most = 0;
+            foreach (int pieceId in group.Pieces)
+            foreach (Int2 cell in _session.Pieces[pieceId].Cells)
+                most = Math.Max(most, (cell.X - c.X) * (cell.X - c.X) + (cell.Y - c.Y) * (cell.Y - c.Y));
+            return (Mathf.Sqrt(most) + 0.7f) * _cell;
         }
 
         // ------------------------------------------------------------------ HUD
@@ -787,7 +832,6 @@ namespace StickerGame.Game
             bool paused = _menu.IsOpen;
             if (!paused)
                 Reticle.Draw(_reticle, new Vector2(Screen.width / 2f, Screen.height / 2f), scale, Time.time, Time.time - _reticleSince);
-            DrawHand(scale);
             DrawProgress(scale);
 
             float y = 60 * scale;
@@ -821,43 +865,6 @@ namespace StickerGame.Game
             GUI.Label(new Rect(rect.x + 1, rect.y + 1, rect.width, rect.height), text, style);
             GUI.color = color;
             GUI.Label(rect, text, style);
-        }
-
-        void DrawHand(float scale)
-        {
-            int slots = _config.HandCapacity;
-            float size = 64 * scale, gap = 8 * scale;
-            float x0 = (Screen.width - slots * size - (slots - 1) * gap) / 2f;
-            float y = Screen.height - size - 16 * scale;
-            // A click that needed a free hand flashes the slots amber.
-            float flash = Mathf.Clamp01((_handFlashUntil - Time.time) / 0.6f) * (0.5f + 0.5f * Mathf.Sin(Time.time * 30f));
-            for (int i = 0; i < slots; i++)
-            {
-                var rect = new Rect(x0 + i * (size + gap), y, size, size);
-                bool selected = i == _session.SelectedSlot;
-                Color border = selected ? new Color(1f, 0.9f, 0.4f, 0.9f) : new Color(0f, 0f, 0f, 0.35f);
-                GUI.color = Color.Lerp(border, new Color(1f, 0.6f, 0.15f, 1f), flash);
-                GUI.DrawTexture(new Rect(rect.x - 2, rect.y - 2, rect.width + 4, rect.height + 4), Texture2D.whiteTexture);
-                GUI.color = new Color(0.15f, 0.15f, 0.17f, 0.75f);
-                GUI.DrawTexture(rect, Texture2D.whiteTexture);
-                GUI.color = Color.white;
-                if (i < _session.Hand.Count)
-                {
-                    Group group = _session.GetGroup(_session.Hand[i]);
-                    PieceArt art = _views.Piece(group.Pieces[0]).Art;
-                    Matrix4x4 matrix = GUI.matrix;
-                    GUIUtility.RotateAroundPivot(-90f * group.Rotation, rect.center);
-                    float aspect = art.QuadSize.x / art.QuadSize.y;
-                    Rect inner = aspect >= 1
-                        ? new Rect(rect.x + 4, rect.center.y - (size - 8) / aspect / 2, size - 8, (size - 8) / aspect)
-                        : new Rect(rect.center.x - (size - 8) * aspect / 2, rect.y + 4, (size - 8) * aspect, size - 8);
-                    GUI.DrawTexture(inner, art.Texture, ScaleMode.ScaleToFit, true);
-                    GUI.matrix = matrix;
-                    if (group.Pieces.Count > 1)
-                        Shadowed(new Rect(rect.x + 4, rect.y + 2, size, 20 * scale), $"×{group.Pieces.Count}", _small);
-                }
-                Shadowed(new Rect(rect.x + 4, rect.yMax - 18 * scale, size, 18 * scale), (i + 1).ToString(), _small);
-            }
         }
 
         /// <summary>How many pieces aren't in their own spot yet.</summary>
@@ -921,7 +928,7 @@ namespace StickerGame.Game
                 $"Scatter seed {_scatterSeed}   level seed {LevelSeed}",
                 $"Pieces {_session.Pieces.Count}: correct {correct}, misplaced {misplaced}, loose {loose}, held {held}   groups {groups}",
                 $"Physics bodies moving: {moving}",
-                $"Player ({at.x:F2}, {at.y:F2}, {at.z:F2})  yaw {_player.Yaw:F0}°  pitch {_player.Pitch:F0}°{(_player.Crouching ? "  crouching" : "")}",
+                $"Player ({at.x:F2}, {at.y:F2}, {at.z:F2})  yaw {_player.Yaw:F0}°  pitch {_player.Pitch:F0}°",
                 $"Aim: {_target.Kind}" + (_target.Kind == TargetKind.Wall ? $" wall {_target.Wall} at {_target.AimMm} mm" : "") +
                 $"  {_target.DistanceMm} mm  group {_target.Group}",
                 $"Preview: {_preview.Kind}" + (_preview.HasPose ? $"  rot {_preview.Rotation}  offset {_preview.Offset}" : "") +
@@ -985,7 +992,11 @@ namespace StickerGame.Game
                     case "hand":
                         Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.8f)), rotation: 1);
                         Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
-                        game._player.SetPose(new Vector3(3.2f, 0f, 1.6f), 10f, 25f);
+                        Hold(game, LoosePieceNear(game, 2, new Vector2(0.3f, 0.5f)), rotation: 0);
+                        Hold(game, LoosePieceNear(game, 3, new Vector2(0.6f, 0.4f)), rotation: 2);
+                        Hold(game, LoosePieceNear(game, 1, new Vector2(0.2f, 0.3f)), rotation: 0);
+                        game._session.SelectSlot(1);
+                        game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
                         break;
                     case "progress":
                         Progress(game);
@@ -998,9 +1009,6 @@ namespace StickerGame.Game
                         break;
                     case "bed":
                         OverTheBed(game);
-                        break;
-                    case "low":
-                        CrouchedAtTheBottom(game);
                         break;
                     case "offband":
                         OffTheBand(game, wide: false);
@@ -1163,16 +1171,6 @@ namespace StickerGame.Game
                 Face(game, 2, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.3f);
             }
 
-            /// <summary>Crouched in front of a wall, holding a piece from its bottom row.</summary>
-            static void CrouchedAtTheBottom(GameController game)
-            {
-                Piece piece = TestablePieces(game, 3).Where(p => Connected(game, p)).OrderBy(p => p.Centroid.Y).First();
-                Hold(game, piece, rotation: 0);
-                game._player.ToggleCrouch();
-                game._player.Move(Vector2.zero, 1f); // finishes lowering the eyes
-                Face(game, 3, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.0f);
-            }
-
             /// <summary>
             /// Misplaced stickers on the north wall's free wall above the band and beside the bed below it; holding one
             /// more, aimed below the band (or, wide, standing back to see the whole wall).
@@ -1237,7 +1235,7 @@ namespace StickerGame.Game
                     Hold(game, session.Pieces.First(p => session.GroupOfPiece(p.Id).State == GroupState.Loose &&
                                                          p.Cells.Length > 60), rotation: i);
                     yield return null;
-                    game.Toss();
+                    game.Drop();
                     for (int f = 0; f < 6; f++)
                         yield return null;
                 }

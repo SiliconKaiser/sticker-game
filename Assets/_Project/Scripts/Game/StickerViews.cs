@@ -194,11 +194,13 @@ namespace StickerGame.Game
             view.Transform.localPosition = WallLocal(group.Centroid, group.Rotation, group.Offset,
                 correct ? CorrectLift : MisplacedLift);
             view.Transform.localRotation = Quaternion.Euler(0f, 0f, 90f * group.Rotation);
+            view.Transform.localScale = Vector3.one; // the hand shrinks big items
             // The shadow's offset is in wall space; undo the group's turn.
             Vector3 shadowOffset = Quaternion.Euler(0f, 0f, -90f * group.Rotation) * ShadowOffset;
             foreach (PieceView piece in view.Pieces)
             {
                 SetCurled(piece, curl);
+                piece.Material.SetColor(HighlightId, Color.clear); // e.g. the hand's amber flash
                 piece.Collider.enabled = true;
                 piece.Collider.isTrigger = true;
                 piece.Shadow.SetActive(!correct);
@@ -288,6 +290,7 @@ namespace StickerGame.Game
             view.MakeKinematic();
             view.Transform.SetParent(_parent, true);
             view.Transform.SetPositionAndRotation(position, FlatRotation(yaw, _session.GetGroup(groupId).Rotation));
+            view.Transform.localScale = Vector3.one;
             SetLoosePhysics(view);
         }
 
@@ -300,6 +303,7 @@ namespace StickerGame.Game
             GroupView view = Get(groupId);
             view.Root.SetActive(true);
             view.Transform.SetParent(_parent, true);
+            view.Transform.localScale = Vector3.one;
             SetLoosePhysics(view);
             view.MakeDynamic(velocity, new Vector3(UnityEngine.Random.Range(-3f, 3f), UnityEngine.Random.Range(-1f, 1f),
                 UnityEngine.Random.Range(-3f, 3f)));
@@ -313,6 +317,7 @@ namespace StickerGame.Game
             foreach (PieceView piece in view.Pieces)
             {
                 SetCurled(piece, null);
+                piece.Material.SetColor(HighlightId, Color.clear);
                 piece.Collider.enabled = true;
                 piece.Collider.isTrigger = false;
                 piece.Shadow.SetActive(false);

@@ -89,9 +89,14 @@ too big).
 ## Player
 
 - First person, **desktop** (keyboard + mouse).
-- Holds up to **5 items** (pieces or groups) and cycles between them.
-- Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), toss forward, set down on a surface,
-  stick to the wall, peel a misplaced sticker off.
+- Holds up to **5 items** (pieces or groups) and cycles between them. They show as a **stack** in the bottom right:
+  the selected one on top, facing the player, the others below it in hand order, tipped away a little with gaps so
+  their art still shows. Cycling turns them round the stack. The selected one stays in the stack while its ghost
+  shows on the wall.
+- Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), drop (falls a little forward), put
+  down on free floor or a table, stick to the wall, peel a misplaced sticker off.
+- **Full hands never drop anything by themselves:** clicking a loose piece with all 5 held says no (the stack flashes
+  amber). Only Drop or a click on free floor puts one down.
 - **Stickers are 2 mm thick** physically (the art in the middle), so loose ones never sit exactly on the floor.
 - **Picking up keeps the turn you see:** a piece comes into the hand at the 90° step closest to how it looked on
   screen as it lay, so it doesn't spin round on the way up.
@@ -101,30 +106,31 @@ too big).
 
 ### Controls
 
-| Input | Action |
-| --- | --- |
-| WASD + mouse | move, look |
-| Left click | pick up from floor/surface; stick to wall; set down on a table (by context); on a misplaced sticker: peel it off (blocked when hands are full) |
-| Q / E | rotate held item one 90° step |
-| Scroll, Z / X, 1–5 | cycle held items (Z/X = left/right) |
-| Right click (hold) | inspect: bring the held piece close; mouse tilts it |
-| G | toss held item a little forward |
-| C | crouch / stand up |
-| Esc | pause menu (controller: Start opens and closes it) |
-| ` (backtick) | debug overlay (controller: Back) |
+| Action | Mouse and keyboard | Controller |
+| --- | --- | --- |
+| Move | WASD / arrow keys | left stick |
+| Look | mouse | right stick |
+| Pick up / Place (on the wall, or down on free floor; on a misplaced sticker: peel it off) | left click | A |
+| Rotate (one 90° step) | Q / E | LB / RB |
+| Cycle pieces | Z / X or scroll wheel | LT / RT |
+| Inspect (hold: bring it close; mouse or right stick tilts) | right mouse button | Y |
+| Drop | G | X |
+| Pause menu | Esc / P | Start (also closes it) |
+| Debug overlay (not listed in the menu) | ` (backtick) | Back |
 
 ### HUD
 
-- The **crosshair** says what a click would do, without text: a dot (nothing), a breathing ring (pick up / peel), a
-  ring with ticks (stick here), a green popping ring (snaps into place), red ring with a slash (can't go here), amber
-  ring with a slash (hands full), a dashed ring with corners closing in (too far: step closer), an arrow pointing down
-  at the dot (set it down here). The ghost on the wall shows where it would go.
+- The **crosshair** says what a click would do, without text: a dot (nothing, including out of reach), a breathing
+  ring (pick up / peel), a ring with ticks (put it here: on the wall, or down on free floor), a green popping ring
+  (snaps into place), red ring with a slash (can't go here), amber ring with a slash (hands full). The ghost on the
+  wall shows where it would go.
 - Top left: **pieces left** (not yet in their own spot), one total for the room. Finishing a section still announces
   it.
 - The **pause menu** (Esc / Start; also shown at the start, with Play): **Resume**, **Settings**, **Reset** (asks
   first, then puts every piece back where it lay at the start: same seeds, so the same scatter; finished sections
   come down; the player stays put). The game is frozen while it's open. It works with the mouse, the keyboard
-  (arrows, Enter, Esc back) and a controller (d-pad / left stick, A, B back, LB/RB tabs, Start resumes).
+  (arrows, Enter, Esc back) and a controller (d-pad / left stick, A, B back, LB/RB tabs, Start resumes). The settings
+  panel keeps one size whichever tab shows.
 - **Settings** (saved between sessions; applied as they change):
   - Graphics: **field of view**, 50–100° (vertical), default 70°.
   - Audio: **music** and **sound effects** volume, default 70% and 80% (through the audio mixer, notes/audio.md).

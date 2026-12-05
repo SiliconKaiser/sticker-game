@@ -9,7 +9,7 @@ namespace StickerGame.Game
     /// The pause menu: Resume, Settings (Graphics, Audio, Controls with a keyboard and a controller page) and Reset
     /// (after a confirmation). Drawn with IMGUI like the rest of the HUD. Works with the mouse (hover, click, drag
     /// sliders), the keyboard (arrows, Enter, Esc) and a controller (d-pad or left stick, A, B, LB/RB for tabs, Start
-    /// to resume). Settings apply as they change and are saved when the page is left.
+    /// to resume; P or Esc open it from the keyboard). Settings apply as they change and are saved when the page is left.
     /// </summary>
     public sealed class PauseMenu
     {
@@ -85,7 +85,7 @@ namespace StickerGame.Game
         bool _usingPad;
         float _scale = 1f;
         Rect[] _rects = Array.Empty<Rect>();
-        GUIStyle _title, _label, _centered, _value, _small, _cell, _cellStrong, _message;
+        GUIStyle _title, _label, _centered, _value, _cell, _cellStrong, _message;
         int _styleSize;
 
         /// <param name="resume">Closes the menu and goes back to the game (true: with a controller).</param>
@@ -146,7 +146,9 @@ namespace StickerGame.Game
 
         // ------------------------------------------------------------------ items
 
-        List<Item> Items()
+        List<Item> Items() => Items(CurrentTab, ControllerPage);
+
+        List<Item> Items(Tab tab, bool controllerPage)
         {
             var items = new List<Item>();
             switch (CurrentPage)
@@ -173,7 +175,7 @@ namespace StickerGame.Game
                         Kind = Kind.Tabs, Options = new[] { "Graphics", "Audio", "Controls" },
                         GetIndex = () => (int)CurrentTab, SetIndex = i => CurrentTab = (Tab)i
                     });
-                    switch (CurrentTab)
+                    switch (tab)
                     {
                         case Tab.Graphics:
                             items.Add(Slider("Field of view", Settings.MinFieldOfView, Settings.MaxFieldOfView, 1f,
@@ -191,7 +193,7 @@ namespace StickerGame.Game
                                 Kind = Kind.Tabs, Options = new[] { "Keyboard and mouse", "Controller" },
                                 GetIndex = () => ControllerPage ? 1 : 0, SetIndex = i => ControllerPage = i == 1
                             });
-                            if (ControllerPage)
+                            if (controllerPage)
                             {
                                 items.Add(Slider("Aim sensitivity", Settings.MinSensitivity, Settings.MaxSensitivity, 0.05f,
                                     () => _settings.PadSensitivity, v => _settings.PadSensitivity = v, Times));
@@ -365,7 +367,7 @@ namespace StickerGame.Game
             EnsureStyles();
             List<Item> items = Items();
             _focus = Mathf.Clamp(_focus, 0, items.Count - 1);
-            Layout(items, out Rect panel, out Rect title, out Rect message, out Rect hint);
+            Layout(items, out Rect panel, out Rect title, out Rect message);
             HandleMouse(items);
 
             GUI.color = new Color(0f, 0f, 0f, 0.55f);
@@ -383,51 +385,55 @@ namespace StickerGame.Game
                                    "the wall. This can't be undone.", _message);
             for (int i = 0; i < items.Count; i++)
                 DrawItem(items[i], _rects[i], i == _focus);
-            GUI.Label(hint, Hint(), _small);
         }
 
-        string Hint()
-        {
-            if (_usingPad)
-                return CurrentPage == Page.Settings
-                    ? "A  select      B  back      LB / RB  switch tab      Start  resume"
-                    : "A  select      B  back      Start  resume";
-            if (CurrentPage != Page.Main)
-                return "Click, or arrows and Enter;  Esc  back";
-            return Application.platform == RuntimePlatform.WebGLPlayer
-                ? "Click, or arrows and Enter"
-                : "Click, or arrows and Enter;  Esc  resume";
-        }
+        const float RowHeight = 38f, RowGap = 6f, TableLine = 23f, ButtonWidth = 300f;
 
-        void Layout(List<Item> items, out Rect panel, out Rect title, out Rect message, out Rect hint)
+        /// <summary>
+        /// Places the panel and its items. The settings panel is as tall as its tallest tab whichever tab shows, with
+        /// Back at its bottom, so switching tabs doesn't resize it. Buttons are narrower than the rows and centred.
+        /// </summary>
+        void Layout(List<Item> items, out Rect panel, out Rect title, out Rect message)
         {
             float s = _scale;
-            float width = Mathf.Min(640f * s, Screen.width * 0.92f);
-            float row = 42f * s, gap = 8f * s, pad = 26f * s;
-            float titleHeight = 58f * s;
-            float messageHeight = CurrentPage == Page.ConfirmReset ? 76f * s : 0f;
-            float hintHeight = 34f * s;
-            float content = 0f;
-            foreach (Item item in items)
-                content += Height(item, row) + gap;
-            float height = pad + titleHeight + messageHeight + content + hintHeight + pad * 0.6f;
+            float width = Mathf.Min((CurrentPage == Page.Settings ? 620f : 440f) * s, Screen.width * 0.92f);
+            float gap = RowGap * s, pad = 24f * s;
+            float titleHeight = 56f * s;
+            float messageHeight = CurrentPage == Page.ConfirmReset ? 96f * s : 0f;
+            float content = ContentHeight(items);
+            if (CurrentPage == Page.Settings)
+                foreach (Tab tab in (Tab[])Enum.GetValues(typeof(Tab)))
+                foreach (bool controllerPage in new[] { false, true })
+                    content = Mathf.Max(content, ContentHeight(Items(tab, controllerPage)));
+            float height = pad * 0.6f + titleHeight + messageHeight + content + pad;
             panel = new Rect((Screen.width - width) / 2f, Mathf.Max(8f * s, (Screen.height - height) / 2f), width, height);
             title = new Rect(panel.x, panel.y + pad * 0.6f, width, titleHeight);
             message = new Rect(panel.x + pad, title.yMax, width - 2f * pad, messageHeight);
-            float y = message.yMax + 4f * s;
+            float y = message.yMax;
             if (_rects.Length != items.Count)
                 _rects = new Rect[items.Count];
             for (int i = 0; i < items.Count; i++)
             {
-                float h = Height(items[i], row);
-                _rects[i] = new Rect(panel.x + pad, y, width - 2f * pad, h);
+                float h = Height(items[i], RowHeight * s);
+                bool last = i == items.Count - 1;
+                if (CurrentPage == Page.Settings && last)
+                    y = panel.yMax - pad - h; // Back stays at the bottom
+                float w = items[i].Kind == Kind.Button ? Mathf.Min(ButtonWidth * s, width - 2f * pad) : width - 2f * pad;
+                _rects[i] = new Rect(panel.center.x - w / 2f, y, w, h);
                 y += h + gap;
             }
-            hint = new Rect(panel.x, y, width, hintHeight);
+        }
+
+        float ContentHeight(List<Item> items)
+        {
+            float total = 0f;
+            foreach (Item item in items)
+                total += Height(item, RowHeight * _scale) + RowGap * _scale;
+            return total - RowGap * _scale;
         }
 
         float Height(Item item, float row) =>
-            item.Kind == Kind.Table ? item.Rows.Length * 27f * _scale + 8f * _scale : row;
+            item.Kind == Kind.Table ? item.Rows.Length * TableLine * _scale + 8f * _scale : row;
 
         void HandleMouse(List<Item> items)
         {
@@ -540,9 +546,7 @@ namespace StickerGame.Game
                 }
                 case Kind.Tabs:
                 {
-                    Box(rect, new Color(1f, 1f, 1f, 0.06f), radius);
-                    if (focused)
-                        Box(rect, Accent, radius, 2f * s);
+                    Box(rect, new Color(1f, 1f, 1f, focused ? 0.1f : 0.06f), radius);
                     float segment = rect.width / item.Options.Length;
                     for (int i = 0; i < item.Options.Length; i++)
                     {
@@ -557,15 +561,15 @@ namespace StickerGame.Game
                 }
                 case Kind.Table:
                 {
-                    float line = 27f * s;
+                    float line = TableLine * s;
                     for (int i = 0; i < item.Rows.Length; i++)
                     {
                         var r = new Rect(rect.x, rect.y + 4f * s + i * line, rect.width, line);
                         if (i % 2 == 0)
                             Box(r, new Color(1f, 1f, 1f, 0.04f), 6f * s);
                         (string action, string input) = item.Rows[i];
-                        Text(new Rect(r.x + 12f * s, r.y, r.width * 0.55f, r.height), action, _cell, new Color(1f, 1f, 1f, 0.72f));
-                        Text(new Rect(r.x + r.width * 0.55f, r.y, r.width * 0.45f - 12f * s, r.height), input, _cellStrong, Color.white);
+                        Text(new Rect(r.x + 12f * s, r.y, r.width * 0.4f, r.height), action, _cell, new Color(1f, 1f, 1f, 0.72f));
+                        Text(new Rect(r.x + r.width * 0.42f, r.y, r.width * 0.58f - 12f * s, r.height), input, _cellStrong, Color.white);
                     }
                     break;
                 }
@@ -576,9 +580,8 @@ namespace StickerGame.Game
 
         void Row(Rect rect, bool focused, float radius)
         {
-            Box(rect, new Color(1f, 1f, 1f, focused ? 0.12f : 0.05f), radius);
-            if (focused)
-                Box(rect, Accent, radius, 2f * _scale);
+            // Focus (for the keyboard and controller) only lifts the row a little; only buttons light up fully.
+            Box(rect, new Color(1f, 1f, 1f, focused ? 0.1f : 0.05f), radius);
         }
 
         static void Box(Rect rect, Color color, float radius, float border = 0f) =>
@@ -604,8 +607,6 @@ namespace StickerGame.Game
             _centered = new GUIStyle(baseStyle) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             _value = new GUIStyle(baseStyle) { alignment = TextAnchor.MiddleRight };
             _title = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(size * 1.6f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            _small = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(size * 0.8f), alignment = TextAnchor.MiddleCenter };
-            _small.normal.textColor = new Color(1f, 1f, 1f, 0.6f);
             _cell = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(size * 0.88f), alignment = TextAnchor.MiddleLeft };
             _cellStrong = new GUIStyle(_cell) { fontStyle = FontStyle.Bold };
             _message = new GUIStyle(baseStyle) { wordWrap = true, alignment = TextAnchor.MiddleCenter };
