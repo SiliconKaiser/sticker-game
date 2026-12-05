@@ -46,7 +46,8 @@ names here):
 Names in use:
 
 - Core assembly `StickerGame.Core` (namespace `StickerGame.Core`): `Session` (state and rules), `Level` (walls in strip
-  order + `Section`s), `WallSpec` (a wall's precut cell grid), `GameConfig`, `Levels` (the mural room), `Pcg32`. Pieces are made of 20 mm mural cells; positions on a wall
+  order + `Section`s), `WallSpec` (a wall's precut cell grid), `WallArea` (where stickers can go on a wall: the band
+  plus free wall above and below it; `Room.Areas` builds them from the room geometry), `GameConfig`, `Levels` (the mural room), `Pcg32`. Pieces are made of 20 mm mural cells; positions on a wall
   are whole millimetres ("wall mm", `Session.CenterMm` / `PosedCenter`). Tests: `StickerGame.Tests.EditMode`.
 - Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
   everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (sticker textures cut
@@ -56,7 +57,7 @@ Names in use:
 - Murals are cut offline (`tools/cutter/regions.py`, then `tools/cutter/export.py`; see `notes/cutter.md`). Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map) and `-cells.bytes`
   (the core's cell grid), read at runtime.
-- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|join|inspect|hand|progress|complete|stick|bed|low> -seed N`.
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|join|inspect|hand|progress|complete|stick|bed|low|offband|offband-wide|pickup> -seed N`.
 
 ## How this project is synced
 

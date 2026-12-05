@@ -183,6 +183,46 @@ namespace StickerGame.Core
         }
     }
 
+    /// <summary>
+    /// The part of a wall stickers can be stuck on: the mural band (its mural cells) plus free wall in whole rows below
+    /// and above it, where only misplaced stickers can go. Rows are wall cell rows: 0 is the band's bottom row, so the
+    /// area runs from row −Below to row Height + Above − 1, across the mural's columns.
+    /// </summary>
+    public sealed class WallArea
+    {
+        public readonly int Width;
+        /// <summary>The band's height in cells (the wall's Height).</summary>
+        public readonly int Height;
+        public readonly int Below;
+        public readonly int Above;
+        readonly bool[] _open;
+
+        /// <param name="isFree">Whether a cell outside the band (row &lt; 0 or ≥ Height) is clear wall; asked once per cell.</param>
+        public WallArea(WallSpec wall, int below, int above, Func<int, int, bool> isFree)
+        {
+            if (below < 0 || above < 0)
+                throw new ArgumentException($"Wall {wall.Name}: negative margins ({below} below, {above} above).");
+            Width = wall.Width;
+            Height = wall.Height;
+            Below = below;
+            Above = above;
+            _open = new bool[CellCount];
+            for (int y = -below; y < Height + above; y++)
+            for (int x = 0; x < Width; x++)
+                _open[Index(x, y)] = y >= 0 && y < Height ? wall.IsMural(x, y) : isFree(x, y);
+        }
+
+        /// <summary>Just the band: nothing sticks above or below it.</summary>
+        public static WallArea BandOnly(WallSpec wall) => new WallArea(wall, 0, 0, (x, y) => false);
+
+        public int CellCount => Width * (Below + Height + Above);
+        public bool InBounds(int x, int y) => x >= 0 && x < Width && y >= -Below && y < Height + Above;
+        public int Index(int x, int y) => (y + Below) * Width + x;
+
+        /// <summary>True where a sticker can cover the cell.</summary>
+        public bool IsOpen(int x, int y) => InBounds(x, y) && _open[Index(x, y)];
+    }
+
     public static class Levels
     {
         /// <summary>

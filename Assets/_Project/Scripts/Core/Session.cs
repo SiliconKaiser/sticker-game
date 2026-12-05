@@ -17,7 +17,7 @@ namespace StickerGame.Core
         Correct,
         /// <summary>The aim found its own spot, but a misplaced sticker is in the way.</summary>
         Blocked,
-        /// <summary>Overlaps stickers or leaves the mural.</summary>
+        /// <summary>Overlaps stickers or leaves open wall (past the wall's ends, onto furniture or a window).</summary>
         Invalid
     }
 
@@ -75,8 +75,9 @@ namespace StickerGame.Core
         readonly GameConfig _config;
         readonly Level _level;
         readonly WallSpec[] _walls;
+        readonly WallArea[] _areas;
         readonly int[] _sectionPieceCount;
-        readonly List<StuckCell>[][] _cover; // per wall cell: the stuck cells that cover part of it (null = none)
+        readonly List<StuckCell>[][] _cover; // per wall area cell: the stuck cells that cover part of it (null = none)
         readonly int[] _correctCount;
         readonly Piece[] _pieces;
         readonly Group[] _groups; // by id; null once merged away
@@ -87,6 +88,8 @@ namespace StickerGame.Core
 
         public GameConfig Config => _config;
         public IReadOnlyList<WallSpec> Walls => _walls;
+        /// <summary>Where stickers can go on each wall (the band and free wall around it).</summary>
+        public IReadOnlyList<WallArea> Areas => _areas;
         public IReadOnlyList<Section> Sections => _level.Sections;
         public IReadOnlyList<Piece> Pieces => _pieces;
         public IReadOnlyList<int> Hand => _hand;
@@ -94,7 +97,7 @@ namespace StickerGame.Core
         public IReadOnlyList<ScatterSpot> Scatter => _scatter;
         public bool IsComplete { get; private set; }
 
-        Session(GameConfig config, Level level, Pcg32 levelRng, Pcg32 scatterRng,
+        Session(GameConfig config, Level level, WallArea[] areas, Pcg32 levelRng, Pcg32 scatterRng,
             int[] surfaceWeights)
         {
             if (config.CellMm <= 0 || config.CellMm % 2 != 0)
@@ -103,6 +106,12 @@ namespace StickerGame.Core
             _level = level;
             _walls = level.Walls;
             WallSpec[] walls = _walls;
+            if (areas.Length != walls.Length)
+                throw new ArgumentException($"{areas.Length} wall areas for {walls.Length} walls.");
+            for (int w = 0; w < walls.Length; w++)
+                if (areas[w].Width != walls[w].Width || areas[w].Height != walls[w].Height)
+                    throw new ArgumentException($"{walls[w].Name}'s area doesn't match its band.");
+            _areas = areas;
             _cover = new List<StuckCell>[walls.Length][];
             _correctCount = new int[level.Sections.Length];
             _sectionPieceCount = new int[level.Sections.Length];
@@ -110,7 +119,7 @@ namespace StickerGame.Core
             var pieces = new List<Piece>();
             for (int w = 0; w < walls.Length; w++)
             {
-                _cover[w] = new List<StuckCell>[walls[w].CellCount];
+                _cover[w] = new List<StuckCell>[areas[w].CellCount];
                 pieces.AddRange(BuildPieces(level, w, pieces.Count));
             }
             _pieces = pieces.ToArray();
@@ -137,15 +146,16 @@ namespace StickerGame.Core
         }
 
         /// <param name="level">The walls, already cut into pieces, and their sections.</param>
+        /// <param name="areas">Per wall, where stickers can go (the band plus free wall above and below it).</param>
         /// <param name="levelSeed">Seeds the anchors.</param>
         /// <param name="scatterSeed">Seeds where the loose pieces start and their rotations.</param>
         /// <param name="surfaceWeights">Relative size of each surface the pieces are scattered over.</param>
-        public static Session Create(GameConfig config, Level level, ulong levelSeed, ulong scatterSeed,
-            int[] surfaceWeights)
+        public static Session Create(GameConfig config, Level level, WallArea[] areas, ulong levelSeed,
+            ulong scatterSeed, int[] surfaceWeights)
         {
             if (surfaceWeights.Length == 0)
                 throw new ArgumentException("At least one scatter surface is required.");
-            return new Session(config, level, new Pcg32(levelSeed, 1), new Pcg32(scatterSeed, 2), surfaceWeights);
+            return new Session(config, level, areas, new Pcg32(levelSeed, 1), new Pcg32(scatterSeed, 2), surfaceWeights);
         }
 
         static IEnumerable<Piece> BuildPieces(Level level, int wallIndex, int firstId)
@@ -279,9 +289,9 @@ namespace StickerGame.Core
         {
             int cellMm = _config.CellMm, half = cellMm / 2;
             int x = FloorDivide(pointMm.X, cellMm), y = FloorDivide(pointMm.Y, cellMm);
-            if (!_walls[wall].InBounds(x, y))
+            if (!_areas[wall].InBounds(x, y))
                 return -1;
-            List<StuckCell> cover = _cover[wall][_walls[wall].Index(x, y)];
+            List<StuckCell> cover = _cover[wall][_areas[wall].Index(x, y)];
             if (cover == null)
                 return -1;
             foreach (StuckCell stuck in cover)
@@ -321,11 +331,18 @@ namespace StickerGame.Core
 
         // ------------------------------------------------------------------ hand actions
 
-        public bool PickUp(int groupId)
+        /// <summary>
+        /// Takes a loose group into the hand, turned to <paramref name="rotation"/> (quarter turns, 0..3): the
+        /// Unity layer passes the turn the player sees it at, so it comes up the way it lay.
+        /// </summary>
+        public bool PickUp(int groupId, int rotation)
         {
+            if (rotation < 0 || rotation > 3)
+                throw new ArgumentOutOfRangeException(nameof(rotation), rotation, "Rotations are 0..3 quarter turns.");
             Group group = GetGroup(groupId);
             if (group.State != GroupState.Loose || HandFull)
                 return false;
+            group.Rotation = rotation;
             TakeIntoHand(group);
             _events.Add(new GameEvent(GameEventKind.PickedUp, group.Id));
             return true;
@@ -569,7 +586,7 @@ namespace StickerGame.Core
 
         void SetCover(Group group, int wall, int rotation, Int2 offset, bool stuck)
         {
-            WallSpec spec = _walls[wall];
+            WallArea area = _areas[wall];
             foreach (int pieceId in group.Pieces)
             foreach (Int2 cell in _pieces[pieceId].Cells)
             {
@@ -578,7 +595,7 @@ namespace StickerGame.Core
                 for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
-                    int i = spec.Index(x, y);
+                    int i = area.Index(x, y);
                     if (stuck)
                     {
                         (_cover[wall][i] ??= new List<StuckCell>()).Add(new StuckCell(pieceId, center));
@@ -607,17 +624,18 @@ namespace StickerGame.Core
         enum Fit
         {
             Ok,
-            OffMural,
+            OffArea,
             Overlaps
         }
 
         /// <summary>
-        /// Whether a group fits at a pose: every cell on the mural (no edge, window or furniture under any part of it)
-        /// and no cell overlapping a stuck cell. Squares that only touch don't overlap.
+        /// Whether a group fits at a pose: every cell on open wall (the mural, or free wall above or below it; no
+        /// edge, window or furniture under any part of it) and no cell overlapping a stuck cell. Squares that only
+        /// touch don't overlap.
         /// </summary>
         Fit Fits(Group group, int wall, int rotation, Int2 offset)
         {
-            WallSpec spec = _walls[wall];
+            WallArea area = _areas[wall];
             int cellMm = _config.CellMm;
             foreach (int pieceId in group.Pieces)
             foreach (Int2 cell in _pieces[pieceId].Cells)
@@ -627,9 +645,9 @@ namespace StickerGame.Core
                 for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
-                    if (!spec.IsMural(x, y))
-                        return Fit.OffMural;
-                    List<StuckCell> cover = _cover[wall][spec.Index(x, y)];
+                    if (!area.IsOpen(x, y))
+                        return Fit.OffArea;
+                    List<StuckCell> cover = _cover[wall][area.Index(x, y)];
                     if (cover == null)
                         continue;
                     foreach (StuckCell stuck in cover)

@@ -38,7 +38,9 @@ namespace StickerGame.Game
     /// Builds the mural room from its four walls: the strip runs around the room in reading order, starting beside the
     /// door (south, west, north, east), 0.75–1.95 m above the floor (centred on the wall, a little below standing eye height), 5 cm short of each corner. The room's size follows
     /// from the walls. Furniture stays below the band or away from the walls. Each wall gets a frame transform: origin at
-    /// its cell (0, 0) corner, x to the right and y up as seen from inside, z into the wall.
+    /// its cell (0, 0) corner, x to the right and y up as seen from inside, z into the wall. Misplaced stickers can also
+    /// go on the free wall above and below the band (Areas): from just above the skirting to just below the ceiling,
+    /// minus whatever stands against the wall or is cut into it.
     /// </summary>
     public sealed class Room
     {
@@ -49,11 +51,17 @@ namespace StickerGame.Game
         const float BelowBand = MuralBottom - 0.02f;
         const float Thickness = 0.1f;
         const float DoorWidth = 0.86f, DoorTop = 2.04f, DoorToCorner = 0.08f;
+        /// <summary>Free wall for stickers: from this high (clear of the skirting) to this far below the ceiling.</summary>
+        const float LowestSticker = 0.11f, CeilingGap = 0.03f;
+        /// <summary>Anything within this distance in front of a wall (or set into it) keeps stickers off that part.</summary>
+        const float ObstacleReach = 0.06f, ObstacleMargin = 0.01f;
 
         public readonly float Width;  // x
         public readonly float Depth;  // z
         public readonly Transform Root;
         public readonly Transform[] WallFrames;
+        /// <summary>Per wall, where stickers can go: the band plus the free wall above and below it.</summary>
+        public WallArea[] Areas { get; private set; }
         public readonly List<ScatterArea> ScatterAreas = new List<ScatterArea>();
         public readonly Vector3 PlayerStart;
         public readonly float PlayerStartYaw = -40f;
@@ -87,6 +95,7 @@ namespace StickerGame.Game
             room.BuildShell();
             room.BuildFurniture();
             room.BuildLights();
+            room.BuildAreas();
             return room;
         }
 
@@ -207,9 +216,9 @@ namespace StickerGame.Game
             CheckBelowBand(benchTop);
             ScatterAreas.Add(new ScatterArea("Bench", 0.08f, benchNear + 0.1f, benchDepth - 0.08f, benchFar - 0.4f));
 
-            // A play table with two stools, out in the room.
+            // A play table with two stools, in the middle of the room (on the rug's east end), well clear of the walls.
             const float tableHeight = 0.52f;
-            var table = new Rect(Width - 2.1f, Depth / 2 - 0.15f, 1.0f, 0.7f);
+            var table = new Rect(Width / 2 + 0.2f, Depth / 2 - 0.15f, 1.0f, 0.7f);
             Material red = Materials.Solid(new Color(0.9f, 0.25f, 0.2f), 0.4f);
             Box("Table top", new Vector3(table.center.x, tableHeight - 0.02f, table.center.y),
                 new Vector3(table.width, 0.04f, table.height), red).AddComponent<SetDownSurface>();
@@ -230,6 +239,52 @@ namespace StickerGame.Game
             // Floor: the open middle (pieces that land under the table end up on it), and beside the bed.
             ScatterAreas.Insert(0, new ScatterArea("Floor", 0.6f, 0.6f, Width - 0.5f, bedFront - 0.25f));
             ScatterAreas.Insert(1, new ScatterArea("Floor by the bed", bedRight + 0.25f, bedFront, Width - 0.5f, Depth - 0.4f));
+        }
+
+        /// <summary>
+        /// Free wall rows below and above each band, minus every box (not a wall) that stands within ObstacleReach in
+        /// front of the wall or is set into it: furniture, skirting, the window and its sill.
+        /// </summary>
+        void BuildAreas()
+        {
+            int below = Mathf.FloorToInt((MuralBottom - LowestSticker) / _cell + 1e-3f);
+            Areas = new WallArea[_walls.Length];
+            for (int w = 0; w < _walls.Length; w++)
+            {
+                Transform frame = WallFrames[w];
+                float bandTop = MuralBottom + _walls[w].Height * _cell;
+                int above = Mathf.FloorToInt((Height - CeilingGap - bandTop) / _cell + 1e-3f);
+                var obstacles = new List<Rect>();
+                foreach (Renderer renderer in Root.GetComponentsInChildren<Renderer>())
+                {
+                    if (renderer.TryGetComponent(out WallSurface _))
+                        continue;
+                    Bounds b = renderer.bounds;
+                    Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+                    for (int corner = 0; corner < 8; corner++)
+                    {
+                        Vector3 p = frame.InverseTransformPoint(new Vector3(
+                            (corner & 1) == 0 ? b.min.x : b.max.x,
+                            (corner & 2) == 0 ? b.min.y : b.max.y,
+                            (corner & 4) == 0 ? b.min.z : b.max.z));
+                        min = Vector3.Min(min, p);
+                        max = Vector3.Max(max, p);
+                    }
+                    if (max.z < -ObstacleReach || min.z > Thickness)
+                        continue;
+                    obstacles.Add(Rect.MinMaxRect(min.x - ObstacleMargin, min.y - ObstacleMargin,
+                        max.x + ObstacleMargin, max.y + ObstacleMargin));
+                }
+                float cell = _cell;
+                Areas[w] = new WallArea(_walls[w], below, above, (x, y) =>
+                {
+                    var square = new Rect(x * cell, y * cell, cell, cell);
+                    foreach (Rect obstacle in obstacles)
+                        if (obstacle.Overlaps(square))
+                            return false;
+                    return true;
+                });
+            }
         }
 
         static void CheckBelowBand(GameObject furniture)

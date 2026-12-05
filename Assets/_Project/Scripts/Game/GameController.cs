@@ -19,9 +19,10 @@ namespace StickerGame.Game
         const float InspectDegreesPerPixel = 0.3f;
         const float LookDegreesPerPixel = 0.09f;
         /// <summary>Turn rate at full right-stick deflection. The stick is curved (StickCurve), so most of its travel aims finely.</summary>
-        const float StickDegreesPerSecond = 150f;
-        /// <summary>The share of the turn rate that grows linearly with the stick; the rest grows with its fourth power.</summary>
-        const float StickLinearShare = 0.08f;
+        const float StickDegreesPerSecond = 105f;
+        /// <summary>The share of the turn rate that grows linearly with the stick; the rest grows with StickPower.</summary>
+        const float StickLinearShare = 0.05f;
+        const float StickPower = 5f;
         const float InspectStickDegreesPerSecond = 180f;
         static readonly Vector3 HandPosition = new Vector3(0.3f, -0.3f, 0.72f);
         static readonly Quaternion HandRotation = Quaternion.Euler(12f, -14f, 0f);
@@ -115,7 +116,7 @@ namespace StickerGame.Game
             _player = PlayerRig.Create(_room.PlayerStart, _room.PlayerStartYaw);
             string seedArgument = Argument("-seed");
             ulong scatterSeed = seedArgument != null ? ulong.Parse(seedArgument) : (ulong)DateTime.Now.Ticks;
-            _session = Session.Create(_config, level, LevelSeed, scatterSeed,
+            _session = Session.Create(_config, level, _room.Areas, LevelSeed, scatterSeed,
                 _room.ScatterAreas.Select(a => a.WeightCm2).ToArray());
             float loaded = Time.realtimeSinceStartup;
 
@@ -405,7 +406,7 @@ namespace StickerGame.Game
                     if (_target.DistanceMm > _config.PickupReachMm)
                         return;
                     if (!_session.HandFull)
-                        _session.PickUp(_target.Group);
+                        _session.PickUp(_target.Group, SeenRotation(_target.Group));
                     else
                         SetDown(_target.Point, _target.Normal);
                     return;
@@ -414,6 +415,20 @@ namespace StickerGame.Game
                         SetDown(_target.Point, _target.Normal);
                     return;
             }
+        }
+
+        /// <summary>
+        /// The quarter turn a loose group shows on screen: the direction its art's up points in the view, snapped to the
+        /// nearest 90°. In the hand, rotation r shows the art turned r quarter turns counter-clockwise, so picking it up
+        /// with this keeps it the way it lay.
+        /// </summary>
+        int SeenRotation(int groupId)
+        {
+            Vector3 up = _player.Camera.transform.InverseTransformDirection(_views.Get(groupId).Transform.up);
+            if (up.x * up.x + up.y * up.y < 1e-4f) // its up points straight along the view
+                return _session.GetGroup(groupId).Rotation;
+            float counterClockwise = Mathf.Atan2(-up.x, up.y) * Mathf.Rad2Deg;
+            return (Mathf.RoundToInt(counterClockwise / 90f) % 4 + 4) % 4;
         }
 
         void SetDown(Vector3 point, Vector3 normal)
@@ -667,13 +682,14 @@ namespace StickerGame.Game
         // ------------------------------------------------------------------ scripted setups (screenshots)
 
         /// <summary>
-        /// Shapes the stick (already past the Input System's dead zone, 0..1) into a share of the full turn rate:
-        /// a·r + (1 − a)·r⁴ along the stick's direction. Half tilt turns at 10% of full speed, three quarters at 35%.
+        /// Shapes the stick (already through the Input System's dead zone: tilt below 0.125 reads 0, above 0.925 reads
+        /// 1, linear between) into a share of the full turn rate: a·r + (1 − a)·r⁵ along the stick's direction. Half
+        /// tilt (r ≈ 0.47) turns at 4.5% of full speed, three quarters (r ≈ 0.78) at 31%.
         /// </summary>
         static Vector2 StickCurve(Vector2 stick)
         {
             float r = Mathf.Min(1f, stick.magnitude);
-            return stick * (StickLinearShare + (1f - StickLinearShare) * r * r * r);
+            return stick * (StickLinearShare + (1f - StickLinearShare) * Mathf.Pow(r, StickPower - 1f));
         }
 
         static string Argument(string name)
@@ -727,6 +743,15 @@ namespace StickerGame.Game
                     case "low":
                         CrouchedAtTheBottom(game);
                         break;
+                    case "offband":
+                        OffTheBand(game, wide: false);
+                        break;
+                    case "offband-wide":
+                        OffTheBand(game, wide: true);
+                        break;
+                    case "pickup":
+                        game.StartCoroutine(PickUpFromTheFloor(game));
+                        break;
                     default:
                         throw new ArgumentException($"Unknown scenario {name}.");
                 }
@@ -779,9 +804,8 @@ namespace StickerGame.Game
             {
                 Session session = game._session;
                 Group group = session.GroupOfPiece(piece.Id);
-                if (!session.PickUp(group.Id))
+                if (!session.PickUp(group.Id, rotation))
                     throw new InvalidOperationException($"Could not pick up piece {piece.Id}.");
-                session.Rotate(rotation - group.Rotation);
                 game.ProcessEvents();
             }
 
@@ -840,6 +864,71 @@ namespace StickerGame.Game
                 game._player.ToggleCrouch();
                 game._player.Move(Vector2.zero, 1f); // finishes lowering the eyes
                 Face(game, 3, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.0f);
+            }
+
+            /// <summary>
+            /// Misplaced stickers on the north wall's free wall above the band and beside the bed below it; holding one
+            /// more, aimed below the band (or, wide, standing back to see the whole wall).
+            /// </summary>
+            static void OffTheBand(GameController game, bool wide)
+            {
+                Session session = game._session;
+                WallArea area = session.Areas[2];
+                var spots = new[]
+                {
+                    new Int2(130, area.Height + 10), new Int2(165, area.Height + 22), new Int2(205, area.Height + 8),
+                    new Int2(128, -20), new Int2(170, -12), new Int2(60, -28) // the last one is over the bed
+                };
+                IEnumerator<Piece> loose = TestablePieces(game, 0).Where(p => p.Max.Y - p.Min.Y < 16).GetEnumerator();
+                foreach (Int2 spot in spots)
+                {
+                    loose.MoveNext();
+                    Hold(game, loose.Current, rotation: spot.X % 4);
+                    bool stuck = session.Place(2, session.CenterMm(spot), 1000);
+                    Debug.Log($"[Sticker Game] off-band spot {spot}: {(stuck ? "stuck" : "doesn't fit")}");
+                    if (!stuck)
+                        session.Release();
+                    game.ProcessEvents();
+                }
+                loose.MoveNext();
+                Hold(game, loose.Current, rotation: 0);
+                if (wide)
+                {
+                    game._player.SetPose(new Vector3(2.4f, 0f, 1.2f), 0f, 0f);
+                    game._player.LookAt(game._room.CellToWorld(2, new Vector2(150f, 30f)));
+                }
+                else
+                    Face(game, 2, new Vector2(215f, -16f), 1.2f);
+            }
+
+            /// <summary>Looks at a loose piece on the floor and clicks it, as a player would.</summary>
+            static IEnumerator PickUpFromTheFloor(GameController game)
+            {
+                Session session = game._session;
+                Vector3 stand = new Vector3(3.2f, 0f, 1.4f);
+                Group group = session.Groups.Where(g => g.State == GroupState.Loose)
+                    .Select(g => (Group: g, At: game._views.Get(g.Id).Transform.position))
+                    .Where(c => c.At.y < 0.05f && (c.At - stand).magnitude > 0.8f)
+                    .OrderBy(c => (c.At - stand).magnitude).First().Group;
+                game._player.SetPose(stand, 0f, 0f);
+                game._player.LookAt(game._views.Get(group.Id).Transform.position);
+                for (int i = 0; i < 20; i++)
+                    yield return null;
+                game.Refresh();
+                if (game._target.Kind != TargetKind.Loose)
+                    throw new InvalidOperationException($"Not aiming at a loose piece: {game._target.Kind}.");
+                int id = game._target.Group, before = session.GetGroup(id).Rotation;
+                float ScreenAngle()
+                {
+                    Vector3 up = game._player.Camera.transform.InverseTransformDirection(game._views.Get(id).Transform.up);
+                    return Mathf.Atan2(-up.x, up.y) * Mathf.Rad2Deg;
+                }
+                float lay = ScreenAngle();
+                game.Click();
+                for (int i = 0; i < 40; i++)
+                    yield return null;
+                Debug.Log($"[Sticker Game] picked up group {id}: lay at rotation {before}, art up at {lay:F0}° on " +
+                          $"screen; held at rotation {session.GetGroup(id).Rotation}, art up at {ScreenAngle():F0}°");
             }
 
             static IEnumerable<Piece> TestablePieces(GameController game, int wall) =>

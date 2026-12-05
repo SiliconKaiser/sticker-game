@@ -12,6 +12,13 @@ namespace StickerGame.Tests
         static Level ShippedRoom() =>
             Levels.MuralRoom(art => File.ReadAllBytes($"Assets/_Project/Resources/{art}-cells.bytes"));
 
+        static Session StartShippedRoom(int[] surfaceWeights)
+        {
+            Level level = ShippedRoom();
+            return Session.Create(new GameConfig(), level, level.Walls.Select(WallArea.BandOnly).ToArray(), 1, 2,
+                surfaceWeights);
+        }
+
         [Test]
         public void ShippedMuralRoomHasFourBandsOfValidPieces()
         {
@@ -29,7 +36,7 @@ namespace StickerGame.Tests
             Assert.That(pieces, Is.InRange(350, 450));
 
             // Every piece can be reached from its section's anchors through its own section.
-            Session session = Session.Create(new GameConfig(), ShippedRoom(), 1, 2, new[] { 1 });
+            Session session = StartShippedRoom(new[] { 1 });
             for (int s = 0; s < session.Sections.Count; s++)
             {
                 var reached = new HashSet<int>(session.Pieces.Where(p => p.Section == s &&
@@ -46,7 +53,7 @@ namespace StickerGame.Tests
         [Test]
         public void ShippedMuralRoomStartsAGame()
         {
-            Session session = Session.Create(new GameConfig(), ShippedRoom(), 1, 2, new[] { 5, 1 });
+            Session session = StartShippedRoom(new[] { 5, 1 });
             Assert.AreEqual(session.Walls.Sum(w => w.PieceCount), session.Pieces.Count);
             Assert.IsFalse(session.IsComplete);
             for (int s = 0; s < session.Sections.Count; s++)
@@ -143,8 +150,8 @@ namespace StickerGame.Tests
             Session session = TestLevels.Room();
             var loose = session.Groups.Where(g => g.State == GroupState.Loose).Take(6).ToList();
             for (int i = 0; i < 5; i++)
-                Assert.IsTrue(session.PickUp(loose[i].Id));
-            Assert.IsFalse(session.PickUp(loose[5].Id));
+                Assert.IsTrue(session.PickUp(loose[i].Id, 0));
+            Assert.IsFalse(session.PickUp(loose[5].Id, 0));
             Assert.AreEqual(4, session.SelectedSlot);
             session.Cycle(1);
             Assert.AreEqual(0, session.SelectedSlot);
@@ -169,6 +176,49 @@ namespace StickerGame.Tests
             Assert.AreEqual((start + 3) % 4, g.Rotation);
             session.Rotate(1);
             Assert.AreEqual(start, g.Rotation);
+        }
+
+        [Test]
+        public void PickingUpTurnsItTheWayThePlayerSeesIt()
+        {
+            Session session = TestLevels.Room();
+            var loose = TestLevels.LoosePieces(session, 0).Select(p => session.GroupOfPiece(p.Id)).Take(2).ToList();
+            int seen = (loose[0].Rotation + 3) % 4;
+            Assert.IsTrue(session.PickUp(loose[0].Id, seen));
+            Assert.AreEqual(GroupState.Held, loose[0].State);
+            Assert.AreEqual(seen, loose[0].Rotation);
+            Assert.Throws<ArgumentOutOfRangeException>(() => session.PickUp(loose[1].Id, 4));
+        }
+
+        [Test]
+        public void MisplacedStickersCanGoOnFreeWallAboveAndBelowTheBand()
+        {
+            Session session = TestLevels.Room();
+            WallArea area = session.Areas[0];
+            Piece piece = TestLevels.LoosePieces(session, 1).First(p => p.Max.Y - p.Min.Y < 10 && p.Max.X - p.Min.X < 12);
+            TestLevels.Hold(session, piece, rotation: 0);
+            // The aim that puts the piece's left column at x and its bottom row at y.
+            Int2 AimAt(int x, int y) => session.CenterMm(piece.Centroid + new Int2(x - piece.Min.X, y - piece.Min.Y));
+
+            Int2 above = AimAt(25, area.Height);
+            Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, above, 1000).Kind, "just above the band");
+            Assert.AreEqual(PlacementKind.Invalid,
+                session.PreviewPlacement(0, AimAt(25, area.Height + area.Above - (piece.Max.Y - piece.Min.Y)), 1000).Kind,
+                "past the top of the free wall");
+            Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, AimAt(25, -area.Below), 1000).Kind,
+                "at the bottom of the free wall");
+            Assert.AreEqual(PlacementKind.Invalid, session.PreviewPlacement(0, AimAt(2, -area.Below), 1000).Kind,
+                "on the furniture under the band");
+            Assert.AreEqual(PlacementKind.Invalid, session.PreviewPlacement(0, AimAt(25, -area.Below - 1), 1000).Kind,
+                "below the free wall");
+
+            Assert.IsTrue(session.Place(0, above, 1000));
+            Group group = session.GroupOfPiece(piece.Id);
+            Assert.AreEqual(GroupState.Misplaced, group.State);
+            Int2 cellMm = session.PosedCenter(piece.Cells[0], 0, group.Offset);
+            Assert.AreEqual(piece.Id, session.PieceAt(0, cellMm));
+            Assert.IsTrue(session.Peel(group.Id));
+            Assert.AreEqual(-1, session.PieceAt(0, cellMm));
         }
 
         [Test]
@@ -471,7 +521,8 @@ namespace StickerGame.Tests
     static class TestLevels
     {
         /// <summary>
-        /// A small two-wall room cut into Voronoi pieces about 200 mm across; wall A has a window hole. Four sections:
+        /// A small two-wall room cut into Voronoi pieces about 200 mm across; wall A has a window hole and free wall
+        /// above and below its band. Four sections:
         /// "Left" and "Centre left" on wall A, "Centre right" around the corner, "Right" on wall B.
         /// </summary>
         public static Session Room(GameConfig config = null)
@@ -489,7 +540,13 @@ namespace StickerGame.Tests
                     new Section("Centre right", StickerTexture.Holographic, 45),
                     new Section("Right", StickerTexture.Matte, 80)
                 });
-            return Session.Create(config ?? new GameConfig(), level, 1234, 99, new[] { 3, 1 });
+            var areas = new[]
+            {
+                // Free wall 20 rows below and above wall A's band, but for furniture under its left end.
+                new WallArea(level.Walls[0], 20, 20, (x, y) => !(x < 20 && y < -5)),
+                WallArea.BandOnly(level.Walls[1])
+            };
+            return Session.Create(config ?? new GameConfig(), level, areas, 1234, 99, new[] { 3, 1 });
         }
 
         /// <summary>
@@ -568,9 +625,7 @@ namespace StickerGame.Tests
         public static Group Hold(Session session, Piece piece, int? rotation = null)
         {
             Group group = session.GroupOfPiece(piece.Id);
-            Assert.IsTrue(session.PickUp(group.Id), $"pick up piece {piece.Id}");
-            if (rotation.HasValue)
-                session.Rotate(rotation.Value - group.Rotation);
+            Assert.IsTrue(session.PickUp(group.Id, rotation ?? group.Rotation), $"pick up piece {piece.Id}");
             return group;
         }
 

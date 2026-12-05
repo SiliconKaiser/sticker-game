@@ -11,6 +11,18 @@ Ideas and later work that aren't in the GDD yet. Move an item into `gdd.md` once
   box you move around), kept to one section so few pieces are unusable early. Keep the pieces of a gated section out
   of the main area until it's unlocked, so they don't clutter the room early.
 
+- **Difficulty settings** (if there ever is one):
+  - A variable **snap radius**: larger means you can be farther from the correct position and still snap into it.
+  - **Continuous rotation** instead of 90° steps: harder to tell the true orientation. The snap would then also
+    need a tolerance on the angle (how far off the true direction still counts).
+  - **More pieces pre-solved** at the start (more anchors).
+- **Power-ups** (ideas only):
+  - **Spread out:** clicking the ground pushes the pieces near the cursor apart, so overlapping pieces on the floor
+    are easier to see.
+  - **Solve the held piece:** place it immediately, or show where it belongs (highlight the spot, or a smoke trail
+    from the piece to its spot). Could also allow anchoring it even with no solved piece next to it (normally the
+    correct spot only counts next to an already solved piece).
+
 ## Later
 
 - **Holes in the mural when making art.** Export a template of the room's walls (unrolled, to scale) with windows,

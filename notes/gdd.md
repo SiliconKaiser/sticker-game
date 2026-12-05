@@ -42,9 +42,11 @@ No failure, no timer, no score, no pressure.
 
 ### On the wall
 
-- You can stick a held piece (or group) anywhere on an empty wall area, correct or not.
+- You can stick a held piece (or group) anywhere on an empty wall area, correct or not, including the bare wall
+  **above and below the mural band** (from just above the skirting to just below the ceiling), as a parking spot.
+  Only misplaced stickers can go there, since no piece belongs there.
 - **No overlaps, ever.** A sticker on the wall can't overlap another, whether misplaced or correct, in any
-  combination. It must sit fully on free wall (not over a window, furniture or wall edge).
+  combination. It must sit fully on free wall (not over a window, furniture, the skirting or a wall edge).
 - **Correct placement** is permanent: the piece is flush with the wall and can't be removed.
 - **Misplaced** pieces have **curled-up edges** (not flush), signalling they're wrong. They can be peeled off and
   moved again.
@@ -80,6 +82,11 @@ to snapping onto a misplaced group (below).
 - Holds up to **5 items** (pieces or groups) and cycles between them.
 - Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), toss forward, set down on a surface,
   stick to the wall, peel a misplaced sticker off.
+- **Picking up keeps the turn you see:** a piece comes into the hand at the 90° step closest to how it looked on
+  screen as it lay, so it doesn't spin round on the way up.
+- **Controller aim** (right stick): past the dead zone (tilt below 0.125 does nothing, above 0.925 counts as full),
+  r = (tilt − 0.125) / 0.8 turns the view at 105°/s × (0.05·r + 0.95·r⁵), so most of the travel aims finely and only
+  near full tilt turns fast.
 
 ### Controls
 
@@ -111,7 +118,8 @@ Undecided; Fabian is investigating tools.
 Goal: prove the core loop and get real numbers for pacing.
 
 - **One children's room**, 6.3 × 5.0 m: gray walls, everything else colorful. A low bed, a low toy bench, a play
-  table in the room, a window above the band.
+  table in the middle of the room (clear of the walls, so it isn't in the way while working on one), a window above
+  the band.
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m (room 2.7 m tall), running around all four walls from the door and
   continuing around the corners; no piece crosses a corner.
 - About **400 pieces** in total, cut as above, ~5% anchors.
