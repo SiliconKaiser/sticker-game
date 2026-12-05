@@ -426,8 +426,11 @@ namespace StickerGame.Core
         /// where the item's centroid goes) would do. Snaps to the item's own spot or to misplaced groups it belongs
         /// next to when the aim is within half a piece width and the rotation matches; otherwise it sticks exactly
         /// where aimed. The own spot only counts once the item would touch a correctly placed piece, so a lucky
-        /// guess in open wall isn't rewarded (nor told it's the spot). <paramref name="distanceMm"/> is how far the
-        /// aimed point is from the player (see ReachMm).
+        /// guess in open wall isn't rewarded (nor told it's the spot). An aim that would put part of the item past the
+        /// edge of the wall's area (its outer rectangle: the wall's ends, the free wall's top and bottom) is first moved
+        /// back just far enough to keep it inside, so aiming past an edge pins the item to it; nothing else is moved for
+        /// (furniture, the window or other stickers still block). <paramref name="distanceMm"/> is how far the aimed
+        /// point is from the player (see ReachMm).
         /// </summary>
         public PlacementPreview PreviewPlacement(int wall, Int2 aim, int distanceMm)
         {
@@ -438,6 +441,7 @@ namespace StickerGame.Core
 
             Group held = GetGroup(_hand[SelectedSlot]);
             int rotation = held.Rotation;
+            aim = KeepInsideArea(held, wall, rotation, aim);
             long tolerance = SnapToleranceMm(held);
             long toleranceSquared = tolerance * tolerance;
             Int2 centroid = held.Centroid;
@@ -484,6 +488,32 @@ namespace StickerGame.Core
                 ? new PlacementPreview(PlacementKind.Misplaced, wall, rotation, offset)
                 : new PlacementPreview(PlacementKind.Invalid, wall, rotation, offset);
         }
+
+        /// <summary>
+        /// Moves an aim (where the group's centroid goes) so the group, posed there, lies within the wall area's outer
+        /// rectangle: a bounding-box shift, by at most how far it pokes out on each axis.
+        /// </summary>
+        Int2 KeepInsideArea(Group group, int wall, int rotation, Int2 aim)
+        {
+            WallArea area = _areas[wall];
+            int cellMm = _config.CellMm, half = cellMm / 2;
+            Int2 offset = aim - Int2.Rotate(CenterMm(group.Centroid), rotation);
+            int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+            foreach (int pieceId in group.Pieces)
+            foreach (Int2 cell in _pieces[pieceId].Cells)
+            {
+                Int2 c = PosedCenter(cell, rotation, offset);
+                minX = Math.Min(minX, c.X - half);
+                maxX = Math.Max(maxX, c.X + half);
+                minY = Math.Min(minY, c.Y - half);
+                maxY = Math.Max(maxY, c.Y + half);
+            }
+            return aim + new Int2(ShiftInside(minX, maxX, 0, area.Width * cellMm),
+                ShiftInside(minY, maxY, -area.Below * cellMm, (area.Height + area.Above) * cellMm));
+        }
+
+        /// <summary>How far to move the span [lo, hi] to bring it inside [min, max] (its low end wins if it can't fit).</summary>
+        static int ShiftInside(int lo, int hi, int min, int max) => lo < min ? min - lo : hi > max ? max - hi : 0;
 
         /// <summary>Whether a piece of the group shares a cell edge (in the finished mural) with a correctly placed piece.</summary>
         public bool TouchesCorrect(Group group)

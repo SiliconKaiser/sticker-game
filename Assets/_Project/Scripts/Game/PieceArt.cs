@@ -124,7 +124,8 @@ namespace StickerGame.Game
 
         /// <summary>
         /// Cuts the piece out of its wall's art along the label map. Edge pixels get the share of their 3×3 neighbourhood
-        /// that is the piece's own, pulled in a little, so neighbors show a soft hairline seam.
+        /// that is the piece's own, pulled in a little, so neighbors show a soft hairline seam; the mural's outer edge
+        /// stays crisp.
         /// </summary>
         public static PieceArt Build(Piece piece, MuralArt mural, float cellMeters)
         {
@@ -140,10 +141,13 @@ namespace StickerGame.Game
             for (int px = 0; px < width; px++)
             {
                 int mx = originX + px, my = originY + py;
+                // Past the mural's own edge (a corner, the band's top or bottom) counts as the piece's, so the art
+                // runs crisply right up to the edge instead of fading out.
+                bool inside = mural.InBounds(mx, my);
                 int own = 0;
                 for (int dy = -1; dy <= 1; dy++)
                 for (int dx = -1; dx <= 1; dx++)
-                    if (mural.Label(mx + dx, my + dy) == piece.IndexInWall)
+                    if (mural.Label(mx + dx, my + dy) == piece.IndexInWall || (inside && !mural.InBounds(mx + dx, my + dy)))
                         own++;
                 float a = Mathf.Clamp01((own / 9f - EdgeShareHidden) / (1f - EdgeShareHidden));
                 byte a8 = (byte)Mathf.RoundToInt(a * 255f);

@@ -11,6 +11,14 @@ namespace StickerGame.Game
         public int Wall;
     }
 
+    /// <summary>
+    /// Marks a collider at a wall's edge (ceiling, skirting, door, window): aiming at it close to a wall counts as aiming
+    /// at that wall, past the edge of where stickers can go, so a held sticker pins to the edge.
+    /// </summary>
+    public sealed class PastWallEdge : MonoBehaviour
+    {
+    }
+
     /// <summary>Marks a collider whose top can hold loose stickers (floor, bed, desk, shelf).</summary>
     public sealed class SetDownSurface : MonoBehaviour
     {
@@ -36,8 +44,9 @@ namespace StickerGame.Game
 
     /// <summary>
     /// Builds the mural room from its four walls: the strip runs around the room in reading order, starting beside the
-    /// door (south, west, north, east), 0.75–1.95 m above the floor (centred on the wall, a little below standing eye height), 5 cm short of each corner. The room's size follows
-    /// from the walls. Furniture stays below the band or away from the walls. Each wall gets a frame transform: origin at
+    /// door (south, west, north, east), 0.75–1.95 m above the floor (centred on the wall, a little below standing eye height), from corner to corner (on the
+    /// south wall from beside the door). The band is painted a lighter shade with a thin trim line along its top and
+    /// bottom, so it reads apart from the free wall around it. The room's size follows from the walls. Furniture stays below the band or away from the walls. Each wall gets a frame transform: origin at
     /// its cell (0, 0) corner, x to the right and y up as seen from inside, z into the wall. Misplaced stickers can also
     /// go on the free wall above and below the band (Areas): from just above the skirting to just below the ceiling,
     /// minus whatever stands against the wall or is cut into it.
@@ -46,11 +55,10 @@ namespace StickerGame.Game
     {
         public const float Height = 2.7f;
         public const float MuralBottom = 0.75f;
-        public const float MuralInset = 0.05f;
         /// <summary>Furniture against a wall must stay this far below the mural band.</summary>
         const float BelowBand = MuralBottom - 0.02f;
         const float Thickness = 0.1f;
-        const float DoorWidth = 0.86f, DoorTop = 2.04f, DoorToCorner = 0.08f;
+        const float DoorWidth = 0.86f, DoorTop = 2.04f, DoorToCorner = 0.06f;
         /// <summary>Free wall for stickers: from this high (clear of the skirting) to this far below the ceiling.</summary>
         const float LowestSticker = 0.11f, CeilingGap = 0.03f;
         /// <summary>Anything within this distance in front of a wall (or set into it) keeps stickers off that part.</summary>
@@ -70,13 +78,15 @@ namespace StickerGame.Game
         readonly WallSpec[] _walls;
 
         static readonly Color WallGray = new Color(0.62f, 0.63f, 0.65f);
+        static readonly Color BandPaint = new Color(0.74f, 0.74f, 0.72f);
+        static readonly Color TrimPaint = new Color(0.95f, 0.94f, 0.9f);
 
         Room(WallSpec[] walls, float cellMeters)
         {
             _walls = walls;
             _cell = cellMeters;
-            Width = walls[2].Width * cellMeters + 2 * MuralInset;
-            Depth = walls[1].Width * cellMeters + 2 * MuralInset;
+            Width = walls[2].Width * cellMeters;
+            Depth = walls[1].Width * cellMeters;
             PlayerStart = new Vector3(Width - 0.6f, 0f, 0.7f);
             Root = new GameObject("Room").transform;
             WallFrames = new Transform[walls.Length];
@@ -105,14 +115,15 @@ namespace StickerGame.Game
         void BuildShell()
         {
             // The south mural runs from beside the door (its left end, seen from inside) to the south-west corner.
-            float southMuralEnd = MuralInset + _walls[0].Width * _cell;
+            float southMuralEnd = _walls[0].Width * _cell;
             float doorRight = Width - DoorToCorner, doorLeft = doorRight - DoorWidth;
             if (doorLeft < southMuralEnd + 0.03f)
                 throw new InvalidOperationException($"{_walls[0].Name}'s mural leaves no room for the door.");
             WallFrames[0] = Frame("South frame", new Vector3(southMuralEnd, MuralBottom, 0f), Vector3.back);
-            WallFrames[1] = Frame("West frame", new Vector3(0f, MuralBottom, MuralInset), Vector3.left);
-            WallFrames[2] = Frame("North frame", new Vector3(MuralInset, MuralBottom, Depth), Vector3.forward);
-            WallFrames[3] = Frame("East frame", new Vector3(Width, MuralBottom, Depth - MuralInset), Vector3.right);
+            WallFrames[1] = Frame("West frame", new Vector3(0f, MuralBottom, 0f), Vector3.left);
+            WallFrames[2] = Frame("North frame", new Vector3(0f, MuralBottom, Depth), Vector3.forward);
+            WallFrames[3] = Frame("East frame", new Vector3(Width, MuralBottom, Depth), Vector3.right);
+            PaintBands();
 
             Material wall = Materials.Solid(WallGray, 0.05f);
             Material floor = Materials.Solid(new Color(0.78f, 0.58f, 0.38f), 0.3f);
@@ -122,7 +133,7 @@ namespace StickerGame.Game
                 new Vector3(Width + 2 * Thickness, Thickness, Depth + 2 * Thickness), floor);
             floorBox.AddComponent<SetDownSurface>();
             Box("Ceiling", new Vector3(Width / 2, Height + Thickness / 2, Depth / 2),
-                new Vector3(Width + 2 * Thickness, Thickness, Depth + 2 * Thickness), ceiling);
+                new Vector3(Width + 2 * Thickness, Thickness, Depth + 2 * Thickness), ceiling).AddComponent<PastWallEdge>();
 
             Box("West wall", new Vector3(-Thickness / 2, Height / 2, Depth / 2),
                 new Vector3(Thickness, Height, Depth), wall).AddComponent<WallSurface>().Wall = 1;
@@ -143,19 +154,53 @@ namespace StickerGame.Game
             Box("South wall", new Vector3((doorLeft - Thickness) / 2, Height / 2, -Thickness / 2),
                 new Vector3(doorLeft + Thickness, Height, Thickness), wall).AddComponent<WallSurface>().Wall = 0;
             Box("South wall by the door", new Vector3((doorRight + Width + Thickness) / 2, Height / 2, -Thickness / 2),
-                new Vector3(Width + Thickness - doorRight, Height, Thickness), wall);
+                new Vector3(Width + Thickness - doorRight, Height, Thickness), wall).AddComponent<PastWallEdge>();
             Box("South wall above door", new Vector3((doorLeft + doorRight) / 2, (DoorTop + Height) / 2, -Thickness / 2),
-                new Vector3(doorRight - doorLeft, Height - DoorTop, Thickness), wall);
+                new Vector3(doorRight - doorLeft, Height - DoorTop, Thickness), wall).AddComponent<PastWallEdge>();
             Box("Door", new Vector3((doorLeft + doorRight) / 2, DoorTop / 2, -0.02f),
-                new Vector3(doorRight - doorLeft, DoorTop, 0.04f), Materials.Solid(new Color(0.95f, 0.82f, 0.55f), 0.3f));
+                new Vector3(doorRight - doorLeft, DoorTop, 0.04f), Materials.Solid(new Color(0.95f, 0.82f, 0.55f), 0.3f))
+                .AddComponent<PastWallEdge>();
             Box("Door handle", new Vector3(doorLeft + 0.1f, 1.0f, 0.02f), new Vector3(0.12f, 0.03f, 0.04f),
-                Materials.Solid(new Color(0.95f, 0.75f, 0.1f), 0.8f));
+                Materials.Solid(new Color(0.95f, 0.75f, 0.1f), 0.8f)).AddComponent<PastWallEdge>();
 
             Material skirting = Materials.Solid(new Color(0.98f, 0.98f, 0.98f), 0.2f);
-            Box("Skirting north", new Vector3(Width / 2, 0.04f, Depth - 0.008f), new Vector3(Width, 0.08f, 0.016f), skirting);
-            Box("Skirting west", new Vector3(0.008f, 0.04f, Depth / 2), new Vector3(0.016f, 0.08f, Depth), skirting);
-            Box("Skirting east", new Vector3(Width - 0.008f, 0.04f, Depth / 2), new Vector3(0.016f, 0.08f, Depth), skirting);
-            Box("Skirting south", new Vector3(doorLeft / 2, 0.04f, 0.008f), new Vector3(doorLeft, 0.08f, 0.016f), skirting);
+            Box("Skirting north", new Vector3(Width / 2, 0.04f, Depth - 0.008f), new Vector3(Width, 0.08f, 0.016f), skirting)
+                .AddComponent<PastWallEdge>();
+            Box("Skirting west", new Vector3(0.008f, 0.04f, Depth / 2), new Vector3(0.016f, 0.08f, Depth), skirting)
+                .AddComponent<PastWallEdge>();
+            Box("Skirting east", new Vector3(Width - 0.008f, 0.04f, Depth / 2), new Vector3(0.016f, 0.08f, Depth), skirting)
+                .AddComponent<PastWallEdge>();
+            Box("Skirting south", new Vector3(doorLeft / 2, 0.04f, 0.008f), new Vector3(doorLeft, 0.08f, 0.016f), skirting)
+                .AddComponent<PastWallEdge>();
+        }
+
+        /// <summary>The band's paint: a lighter panel behind the mural and a trim line along its top and bottom.</summary>
+        void PaintBands()
+        {
+            const float PaintLift = 0.0003f, TrimLift = 0.0004f, Trim = 0.012f;
+            Material band = Materials.Solid(BandPaint, 0.05f);
+            Material trim = Materials.Solid(TrimPaint, 0.2f);
+            for (int w = 0; w < _walls.Length; w++)
+            {
+                float width = _walls[w].Width * _cell, height = _walls[w].Height * _cell;
+                Paint(w, "Mural band", new Rect(0f, 0f, width, height), PaintLift, band);
+                Paint(w, "Mural band trim top", new Rect(0f, height, width, Trim), TrimLift, trim);
+                Paint(w, "Mural band trim bottom", new Rect(0f, -Trim, width, Trim), TrimLift, trim);
+            }
+        }
+
+        /// <summary>A flat quad on a wall (wall-frame metres), facing into the room, with no collider.</summary>
+        void Paint(int wall, string name, Rect rect, float lift, Material material)
+        {
+            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            UnityEngine.Object.DestroyImmediate(quad.GetComponent<Collider>());
+            quad.name = $"{name} ({_walls[wall].Name})";
+            quad.transform.SetParent(WallFrames[wall], false);
+            quad.transform.localPosition = new Vector3(rect.center.x, rect.center.y, -lift);
+            quad.transform.localScale = new Vector3(rect.width, rect.height, 1f);
+            var renderer = quad.GetComponent<Renderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         void EastWall(string name, float x, float yLow, float yHigh, float zLow, float zHigh, Material material)
@@ -168,22 +213,25 @@ namespace StickerGame.Game
 
         void BuildWindow(float zLow, float zHigh, float yLow, float yHigh)
         {
+            var parts = new List<GameObject>();
             Material frame = Materials.Solid(Color.white, 0.4f);
             float zMid = (zLow + zHigh) / 2, yMid = (yLow + yHigh) / 2;
-            Box("Window sky", new Vector3(Width + Thickness * 0.8f, yMid, zMid),
-                new Vector3(0.01f, yHigh - yLow, zHigh - zLow), Materials.Solid(new Color(0.55f, 0.78f, 1f), 0f, 1.4f));
-            Box("Window sill", new Vector3(Width + 0.02f, yLow - 0.01f, zMid), new Vector3(0.14f, 0.03f, zHigh - zLow + 0.1f),
-                frame);
-            Box("Window bar vertical", new Vector3(Width + Thickness * 0.6f, yMid, zMid),
-                new Vector3(0.03f, yHigh - yLow, 0.04f), frame);
-            Box("Window bar horizontal", new Vector3(Width + Thickness * 0.6f, yMid, zMid),
-                new Vector3(0.03f, 0.04f, zHigh - zLow), frame);
-            Box("Window reveal top", new Vector3(Width + Thickness / 2, yHigh + 0.005f, zMid),
-                new Vector3(Thickness, 0.01f, zHigh - zLow), frame);
-            Box("Window reveal left", new Vector3(Width + Thickness / 2, yMid, zHigh + 0.005f),
-                new Vector3(Thickness, yHigh - yLow, 0.01f), frame);
-            Box("Window reveal right", new Vector3(Width + Thickness / 2, yMid, zLow - 0.005f),
-                new Vector3(Thickness, yHigh - yLow, 0.01f), frame);
+            parts.Add(Box("Window sky", new Vector3(Width + Thickness * 0.8f, yMid, zMid),
+                new Vector3(0.01f, yHigh - yLow, zHigh - zLow), Materials.Solid(new Color(0.55f, 0.78f, 1f), 0f, 1.4f)));
+            parts.Add(Box("Window sill", new Vector3(Width + 0.02f, yLow - 0.01f, zMid), new Vector3(0.14f, 0.03f, zHigh - zLow + 0.1f),
+                frame));
+            parts.Add(Box("Window bar vertical", new Vector3(Width + Thickness * 0.6f, yMid, zMid),
+                new Vector3(0.03f, yHigh - yLow, 0.04f), frame));
+            parts.Add(Box("Window bar horizontal", new Vector3(Width + Thickness * 0.6f, yMid, zMid),
+                new Vector3(0.03f, 0.04f, zHigh - zLow), frame));
+            parts.Add(Box("Window reveal top", new Vector3(Width + Thickness / 2, yHigh + 0.005f, zMid),
+                new Vector3(Thickness, 0.01f, zHigh - zLow), frame));
+            parts.Add(Box("Window reveal left", new Vector3(Width + Thickness / 2, yMid, zHigh + 0.005f),
+                new Vector3(Thickness, yHigh - yLow, 0.01f), frame));
+            parts.Add(Box("Window reveal right", new Vector3(Width + Thickness / 2, yMid, zLow - 0.005f),
+                new Vector3(Thickness, yHigh - yLow, 0.01f), frame));
+            foreach (GameObject part in parts)
+                part.AddComponent<PastWallEdge>();
         }
 
         void BuildFurniture()
@@ -242,11 +290,13 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Free wall rows below and above each band, minus every box (not a wall) that stands within ObstacleReach in
-        /// front of the wall or is set into it: furniture, skirting, the window and its sill.
+        /// Free wall rows below and above each band, minus every solid box (not a wall) that stands within ObstacleReach
+        /// in front of the wall or is set into it: furniture, skirting, the window and its sill. (The band's paint has no
+        /// collider.)
         /// </summary>
         void BuildAreas()
         {
+            Physics.SyncTransforms(); // the boxes' collider bounds
             int below = Mathf.FloorToInt((MuralBottom - LowestSticker) / _cell + 1e-3f);
             Areas = new WallArea[_walls.Length];
             for (int w = 0; w < _walls.Length; w++)
@@ -255,11 +305,11 @@ namespace StickerGame.Game
                 float bandTop = MuralBottom + _walls[w].Height * _cell;
                 int above = Mathf.FloorToInt((Height - CeilingGap - bandTop) / _cell + 1e-3f);
                 var obstacles = new List<Rect>();
-                foreach (Renderer renderer in Root.GetComponentsInChildren<Renderer>())
+                foreach (Collider collider in Root.GetComponentsInChildren<Collider>())
                 {
-                    if (renderer.TryGetComponent(out WallSurface _))
+                    if (collider.TryGetComponent(out WallSurface _))
                         continue;
-                    Bounds b = renderer.bounds;
+                    Bounds b = collider.bounds;
                     Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
                     for (int corner = 0; corner < 8; corner++)
                     {

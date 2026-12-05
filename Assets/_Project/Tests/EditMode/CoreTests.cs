@@ -202,15 +202,10 @@ namespace StickerGame.Tests
 
             Int2 above = AimAt(25, area.Height);
             Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, above, 1000).Kind, "just above the band");
-            Assert.AreEqual(PlacementKind.Invalid,
-                session.PreviewPlacement(0, AimAt(25, area.Height + area.Above - (piece.Max.Y - piece.Min.Y)), 1000).Kind,
-                "past the top of the free wall");
             Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, AimAt(25, -area.Below), 1000).Kind,
                 "at the bottom of the free wall");
             Assert.AreEqual(PlacementKind.Invalid, session.PreviewPlacement(0, AimAt(2, -area.Below), 1000).Kind,
                 "on the furniture under the band");
-            Assert.AreEqual(PlacementKind.Invalid, session.PreviewPlacement(0, AimAt(25, -area.Below - 1), 1000).Kind,
-                "below the free wall");
 
             Assert.IsTrue(session.Place(0, above, 1000));
             Group group = session.GroupOfPiece(piece.Id);
@@ -219,6 +214,49 @@ namespace StickerGame.Tests
             Assert.AreEqual(piece.Id, session.PieceAt(0, cellMm));
             Assert.IsTrue(session.Peel(group.Id));
             Assert.AreEqual(-1, session.PieceAt(0, cellMm));
+        }
+
+        [Test]
+        public void AimingPastTheAreasEdgePinsTheStickerToIt()
+        {
+            Session session = TestLevels.Room();
+            WallArea area = session.Areas[0];
+            Piece piece = TestLevels.LoosePieces(session, 1).First(p => p.Max.Y - p.Min.Y < 10 && p.Max.X - p.Min.X < 12);
+            int tall = piece.Max.Y - piece.Min.Y, wide = piece.Max.X - piece.Min.X;
+            TestLevels.Hold(session, piece, rotation: 0);
+            Int2 AimAt(int x, int y) => session.CenterMm(piece.Centroid + new Int2(x - piece.Min.X, y - piece.Min.Y));
+            void AssertPinned(Int2 aim, Int2 pinned, string where)
+            {
+                PlacementPreview past = session.PreviewPlacement(0, aim, 1000);
+                Assert.AreEqual(PlacementKind.Misplaced, past.Kind, where);
+                Assert.AreEqual(session.PreviewPlacement(0, pinned, 1000).Offset, past.Offset, where);
+            }
+
+            int top = area.Height + area.Above - 1 - tall;
+            AssertPinned(AimAt(25, top + 1), AimAt(25, top), "a cell past the top");
+            AssertPinned(AimAt(25, top + 40) + new Int2(7, 3), AimAt(25, top) + new Int2(7, 0), "far past the top");
+            AssertPinned(AimAt(25, -area.Below - 9), AimAt(25, -area.Below), "past the bottom");
+            AssertPinned(AimAt(-30, area.Height + 2), AimAt(0, area.Height + 2), "past the left end");
+            AssertPinned(AimAt(area.Width + 5, area.Height + 2), AimAt(area.Width - 1 - wide, area.Height + 2),
+                "past the right end");
+            // Only the outer edge pins: past the bottom-left corner is the furniture, which still blocks.
+            Assert.AreEqual(PlacementKind.Invalid, session.PreviewPlacement(0, AimAt(-30, -area.Below - 9), 1000).Kind);
+
+            Assert.IsTrue(session.Place(0, AimAt(25, top + 40), 1000));
+            Group group = session.GroupOfPiece(piece.Id);
+            Assert.AreEqual(area.Height + area.Above - 1,
+                piece.Cells.Max(c => (session.PosedCenter(c, 0, group.Offset).Y - 10) / 20), "its top row is the area's");
+        }
+
+        [Test]
+        public void AimingPastTheWallsEndStillFindsAPieceSpotAtTheEnd()
+        {
+            Session session = TestLevels.Room();
+            // A loose piece at wall A's left end whose own spot counts.
+            Piece piece = TestLevels.LoosePieces(session, 0).First(p => p.Min.X == 0 && TestLevels.Connected(session, p));
+            TestLevels.Hold(session, piece, rotation: 0);
+            Int2 beyond = session.CenterMm(piece.Centroid) - new Int2(300, 0);
+            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, beyond, 1000).Kind);
         }
 
         [Test]
@@ -629,7 +667,7 @@ namespace StickerGame.Tests
             return group;
         }
 
-        /// <summary>An aim (wall mm, off the cell centres) where the held piece sticks misplaced.</summary>
+        /// <summary>An aim (wall mm, off the cell centres) where the held piece sticks misplaced, right at the aim.</summary>
         public static Int2 FreeAim(Session session, int wall, Piece held, int rotation)
         {
             WallSpec spec = session.Walls[wall];
@@ -637,7 +675,10 @@ namespace StickerGame.Tests
             for (int x = 0; x < spec.Width; x++)
             {
                 Int2 aim = session.CenterMm(new Int2(x, y)) + new Int2(7, -3);
-                if (session.PreviewPlacement(wall, aim, 1000).Kind == PlacementKind.Misplaced)
+                PlacementPreview preview = session.PreviewPlacement(wall, aim, 1000);
+                // Not pinned to the area's edge: the piece goes exactly where aimed.
+                if (preview.Kind == PlacementKind.Misplaced &&
+                    session.PosedCenter(held.Centroid, rotation, preview.Offset) == aim)
                     return aim;
             }
             Assert.Fail($"No free spot for piece {held.Id} at rotation {rotation}.");

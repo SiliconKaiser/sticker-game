@@ -140,7 +140,7 @@ namespace StickerGame.Game
 
         /// <summary>
         /// Lays the loose pieces where the core scattered them, on the furniture or floor below each spot. Pieces that
-        /// overlap earlier ones sit a hair higher, so piles don't flicker.
+        /// overlap earlier ones sit a sticker's thickness higher, so piles don't flicker.
         /// </summary>
         void Scatter()
         {
@@ -153,7 +153,8 @@ namespace StickerGame.Game
                 float z = Mathf.Lerp(area.Min.y, area.Max.y, spot.VPermille / 1000f);
                 float y = SurfaceBelow(new Vector3(x, Room.Height - 0.2f, z));
                 int below = placed.Count(p => Mathf.Abs(p.y - y) < 0.1f && new Vector2(p.x - x, p.z - z).sqrMagnitude < 0.16f);
-                var position = new Vector3(x, y + 0.002f + below * 0.0012f, z);
+                const float layer = 2f * StickerViews.HalfThickness + 0.0002f;
+                var position = new Vector3(x, y + StickerViews.HalfThickness + 0.0002f + below * layer, z);
                 _views.LayFlat(spot.Group, position, spot.YawDegrees);
                 placed.Add(new Vector3(x, y, z));
             }
@@ -301,7 +302,7 @@ namespace StickerGame.Game
                 {
                     Group group = _session.GroupOfPiece(piece.PieceId);
                     if (group.IsOnWall)
-                        return WallTarget(group.Wall, hit);
+                        return WallTarget(group.Wall, hit.point, hit.normal);
                     if (group.State != GroupState.Loose)
                         continue;
                     Vector3 local = piece.transform.InverseTransformPoint(hit.point);
@@ -316,7 +317,9 @@ namespace StickerGame.Game
                 if (hit.collider.isTrigger)
                     continue;
                 if (hit.collider.TryGetComponent(out WallSurface wall))
-                    return WallTarget(wall.Wall, hit);
+                    return WallTarget(wall.Wall, hit.point, hit.normal);
+                if (hit.collider.TryGetComponent(out PastWallEdge _) && NearestWall(hit.point, out int near, out Vector3 onWall))
+                    return WallTarget(near, onWall, -_room.WallFrames[near].forward);
                 return new Target
                 {
                     Kind = hit.collider.TryGetComponent(out SetDownSurface _) && hit.normal.y > 0.7f
@@ -329,17 +332,40 @@ namespace StickerGame.Game
             return new Target { Kind = TargetKind.None, Group = -1 };
         }
 
-        Target WallTarget(int wall, RaycastHit hit)
+        /// <summary>
+        /// The wall a point (on the ceiling, skirting, door or window) is close to, and the point moved onto that wall's
+        /// plane: aiming there means aiming just past the wall's stickable area.
+        /// </summary>
+        bool NearestWall(Vector3 point, out int wall, out Vector3 onWall)
         {
-            Vector3 local = _room.WallFrames[wall].InverseTransformPoint(hit.point);
+            const float near = 0.4f;
+            wall = -1;
+            onWall = point;
+            float best = near;
+            for (int w = 0; w < _room.WallFrames.Length; w++)
+            {
+                Vector3 local = _room.WallFrames[w].InverseTransformPoint(point);
+                float width = _session.Walls[w].Width * _cell;
+                if (Mathf.Abs(local.z) >= best || local.x < -near || local.x > width + near)
+                    continue;
+                best = Mathf.Abs(local.z);
+                wall = w;
+                onWall = _room.WallFrames[w].TransformPoint(local.x, local.y, 0f);
+            }
+            return wall >= 0;
+        }
+
+        Target WallTarget(int wall, Vector3 point, Vector3 normal)
+        {
+            Vector3 local = _room.WallFrames[wall].InverseTransformPoint(point);
             var aim = new Int2(Mathf.RoundToInt(local.x * 1000f), Mathf.RoundToInt(local.y * 1000f));
             int piece = _session.PieceAt(wall, aim);
             // Reach is measured across the floor, so the top and bottom of the wall count as close as eye level.
-            Vector3 across = hit.point - _player.transform.position;
+            Vector3 across = point - _player.transform.position;
             across.y = 0f;
             return new Target
             {
-                Kind = TargetKind.Wall, Wall = wall, AimMm = aim, Point = hit.point, Normal = hit.normal,
+                Kind = TargetKind.Wall, Wall = wall, AimMm = aim, Point = point, Normal = normal,
                 DistanceMm = Mathf.RoundToInt(across.magnitude * 1000f),
                 Group = piece >= 0 ? _session.GroupOfPiece(piece).Id : -1
             };
@@ -435,7 +461,7 @@ namespace StickerGame.Game
         {
             int group = _session.Release();
             if (group >= 0)
-                _views.LayFlat(group, point + normal * 0.004f, _player.Yaw);
+                _views.LayFlat(group, point + normal * (StickerViews.HalfThickness + 0.0002f), _player.Yaw);
         }
 
         void Toss()
@@ -752,6 +778,15 @@ namespace StickerGame.Game
                     case "pickup":
                         game.StartCoroutine(PickUpFromTheFloor(game));
                         break;
+                    case "corner":
+                        FinishedCorner(game);
+                        break;
+                    case "pinned":
+                        PinnedToTheTop(game);
+                        break;
+                    case "toss":
+                        game.StartCoroutine(TossOntoTheFloor(game));
+                        break;
                     default:
                         throw new ArgumentException($"Unknown scenario {name}.");
                 }
@@ -899,6 +934,44 @@ namespace StickerGame.Game
                 }
                 else
                     Face(game, 2, new Vector2(215f, -16f), 1.2f);
+            }
+
+            /// <summary>The jungle river and gorilla grove finished: they meet in the north-west corner.</summary>
+            static void FinishedCorner(GameController game)
+            {
+                PlaceConnected(game, p => p.Section == 4 || p.Section == 5);
+                Vector3 corner = new Vector3(0f, Room.MuralBottom + 0.6f, game._room.Depth);
+                game._player.SetPose(new Vector3(1.6f, 0f, game._room.Depth - 1.6f), 0f, 0f);
+                game._player.LookAt(corner);
+            }
+
+            /// <summary>Holding a piece close to the east wall, looking up past its top at the ceiling.</summary>
+            static void PinnedToTheTop(GameController game)
+            {
+                Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
+                Room room = game._room;
+                game._player.SetPose(new Vector3(room.Width - 1.0f, 0f, room.Depth / 2 + 1.2f), 0f, 0f);
+                game._player.LookAt(new Vector3(room.Width - 0.12f, Room.Height, room.Depth / 2 + 1.2f));
+            }
+
+            /// <summary>Tosses a few pieces onto the floor and looks down at where they settle.</summary>
+            static IEnumerator TossOntoTheFloor(GameController game)
+            {
+                Session session = game._session;
+                game._player.SetPose(new Vector3(game._room.Width - 1.0f, 0f, 0.8f), 0f, 0f);
+                game._player.LookAt(new Vector3(game._room.Width - 1.0f, 0.6f, 2.2f));
+                for (int i = 0; i < 4; i++)
+                {
+                    Hold(game, session.Pieces.First(p => session.GroupOfPiece(p.Id).State == GroupState.Loose &&
+                                                         p.Cells.Length > 60), rotation: i);
+                    yield return null;
+                    game.Toss();
+                    for (int f = 0; f < 6; f++)
+                        yield return null;
+                }
+                for (int f = 0; f < 90; f++)
+                    yield return null;
+                game._player.LookAt(new Vector3(game._room.Width - 1.0f, 0f, 2.0f));
             }
 
             /// <summary>Looks at a loose piece on the floor and clicks it, as a player would.</summary>

@@ -47,6 +47,10 @@ No failure, no timer, no score, no pressure.
   Only misplaced stickers can go there, since no piece belongs there.
 - **No overlaps, ever.** A sticker on the wall can't overlap another, whether misplaced or correct, in any
   combination. It must sit fully on free wall (not over a window, furniture, the skirting or a wall edge).
+- **Aiming past the edge pins:** if the aim would put part of the sticker past the outer edge of the stickable area
+  (a wall's end, the free wall's top or bottom), the sticker is moved back just far enough to touch that edge, so you
+  can keep looking up (even at the ceiling) and still stick it at the top. Only the outer rectangle does this;
+  furniture, the window and other stickers still just block.
 - **Correct placement** is permanent: the piece is flush with the wall and can't be removed.
 - **Misplaced** pieces have **curled-up edges** (not flush), signalling they're wrong. They can be peeled off and
   moved again.
@@ -82,6 +86,7 @@ to snapping onto a misplaced group (below).
 - Holds up to **5 items** (pieces or groups) and cycles between them.
 - Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), toss forward, set down on a surface,
   stick to the wall, peel a misplaced sticker off.
+- **Stickers are 2 mm thick** physically (the art in the middle), so loose ones never sit exactly on the floor.
 - **Picking up keeps the turn you see:** a piece comes into the hand at the 90° step closest to how it looked on
   screen as it lay, so it doesn't spin round on the way up.
 - **Controller aim** (right stick): past the dead zone (tilt below 0.125 does nothing, above 0.925 counts as full),
@@ -121,7 +126,9 @@ Goal: prove the core loop and get real numbers for pacing.
   table in the middle of the room (clear of the walls, so it isn't in the way while working on one), a window above
   the band.
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m (room 2.7 m tall), running around all four walls from the door and
-  continuing around the corners; no piece crosses a corner.
+  continuing around the corners and reaching right into them; no piece crosses a corner. The band is painted a
+  lighter shade than the wall, with a thin light trim line along its top and bottom, so the solution area reads apart
+  from the free wall around it.
 - About **400 pieces** in total, cut as above, ~5% anchors.
 - Pieces scattered on the **floor and surfaces** (bed, bench, table) only.
 - Textures: one per wall (matte, glossy, holographic), with lighting good enough to read them.

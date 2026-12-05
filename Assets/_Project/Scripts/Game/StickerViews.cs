@@ -72,6 +72,11 @@ namespace StickerGame.Game
         /// <summary>How far stickers sit off the wall, so they don't z-fight with it.</summary>
         const float CorrectLift = 0.0008f;
         const float MisplacedLift = 0.0015f;
+        /// <summary>
+        /// Half a sticker's physical thickness: its collider is 2 mm thick with the sticker in the middle, so a sticker
+        /// resting on the floor (or on another) shows 1 mm above it instead of fighting it for the same depth.
+        /// </summary>
+        public const float HalfThickness = 0.001f;
         /// <summary>A misplaced sticker's shadow, in wall metres: light from above, a little to the left; just above correct pieces.</summary>
         static readonly Vector3 ShadowOffset = new Vector3(0.005f, -0.011f, MisplacedLift - CorrectLift - 0.0001f);
 
@@ -121,8 +126,8 @@ namespace StickerGame.Game
             view.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             view.Collider = go.AddComponent<BoxCollider>();
             Vector2 center = (art.BoundsMin + art.BoundsMax) / 2f, size = art.BoundsMax - art.BoundsMin;
-            view.Collider.center = new Vector3(center.x, center.y, -0.002f);
-            view.Collider.size = new Vector3(size.x, size.y, 0.004f);
+            view.Collider.center = new Vector3(center.x, center.y, 0f);
+            view.Collider.size = new Vector3(size.x, size.y, 2f * HalfThickness);
             view.Shadow = new GameObject("Shadow");
             view.Shadow.transform.SetParent(go.transform, false);
             view.Shadow.AddComponent<MeshFilter>().sharedMesh = art.Flat;

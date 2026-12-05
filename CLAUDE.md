@@ -57,7 +57,7 @@ Names in use:
 - Murals are cut offline (`tools/cutter/regions.py`, then `tools/cutter/export.py`; see `notes/cutter.md`). Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map) and `-cells.bytes`
   (the core's cell grid), read at runtime.
-- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|join|inspect|hand|progress|complete|stick|bed|low|offband|offband-wide|pickup> -seed N`.
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|join|inspect|hand|progress|complete|stick|bed|low|offband|offband-wide|pickup|corner|pinned|toss> -seed N`.
 
 ## How this project is synced
 
