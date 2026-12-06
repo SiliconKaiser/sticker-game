@@ -16,6 +16,10 @@ Ideas and later work that aren't in the GDD yet. Move an item into `gdd.md` once
   - **Continuous rotation** instead of 90° steps: harder to tell the true orientation. The snap would then also
     need a tolerance on the angle (how far off the true direction still counts).
   - **More pieces pre-solved** at the start (more anchors).
+- **Thick pieces instead of paper stickers:** pieces as actual thick pieces of something, e.g. wood, or glass. Thick
+  pieces would pile up on the floor into heaps instead of lying flat. To think through: how a thick piece goes on the
+  wall (it no longer sticks, peels or curls like a sticker, so misplaced pieces need another tell), whether glass
+  stays readable (art seen through or behind glass), and what it means for the game's sticker theme.
 - **Power-ups** (ideas only):
   - **Spread out:** clicking the ground pushes the pieces near the cursor apart, so overlapping pieces on the floor
     are easier to see.
@@ -58,7 +62,10 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
 
 ### Room
 
-- **Curved room corners**, so the mural reads as one continuous picture instead of ending at each wall's edge.
+- **Rounded room corners** instead of square ones (Fabian wants this too), so the mural reads as one big continuous
+  picture instead of ending at each wall's edge. Needs pieces that can sit on the curve, so the band would run
+  across the corners rather than being four separate walls (today no piece crosses a corner); see also "Groups
+  around corners" in the GDD's decisions.
 - **The dado rail blocks placing pieces** where it sits. Maybe acceptable.
 
 ### Requests and ideas
