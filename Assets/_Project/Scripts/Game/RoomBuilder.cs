@@ -42,29 +42,85 @@ namespace StickerGame.Game
         public int WeightCm2 => Mathf.RoundToInt((Max.x - Min.x) * (Max.y - Min.y) * 10000f);
     }
 
+    /// <summary>A prop's spot: the middle of its base, its turn about the vertical (degrees) and its size there.</summary>
+    public readonly struct PropSpot
+    {
+        public readonly string Model;
+        /// <summary>Which colour map (props with variants: the paint tins), or null for the model's own.</summary>
+        public readonly string Variant;
+        public readonly Vector3 Base;
+        public readonly float Yaw;
+        /// <summary>Width (x), height (y) and depth (z) before turning.</summary>
+        public readonly Vector3 Size;
+        public readonly bool HoldsStickers;
+
+        public PropSpot(string model, string variant, Vector3 at, float yaw, Vector3 size, bool holdsStickers)
+        {
+            Model = model;
+            Variant = variant;
+            Base = at;
+            Yaw = yaw;
+            Size = size;
+            HoldsStickers = holdsStickers;
+        }
+
+        public Quaternion Rotation => Quaternion.Euler(0f, Yaw, 0f);
+    }
+
+    /// <summary>A drop cloth on the floor: its middle (x, z), size and turn (degrees).</summary>
+    public readonly struct ClothSpot
+    {
+        public readonly Vector2 Center;
+        public readonly Vector2 Size;
+        public readonly float Yaw;
+
+        public ClothSpot(Vector2 center, Vector2 size, float yaw)
+        {
+            Center = center;
+            Size = size;
+            Yaw = yaw;
+        }
+    }
+
     /// <summary>
-    /// Builds the mural room from its four walls: the strip runs around the room in reading order, starting beside the
-    /// door (south, west, north, east), 0.75–1.95 m above the floor (centred on the wall, a little below standing eye height), from corner to corner (on the
-    /// south wall from beside the door). The band is painted a lighter shade with a thin trim line along its top and
-    /// bottom, so it reads apart from the free wall around it. The room's size follows from the walls. Furniture stays below the band or away from the walls. Each wall gets a frame transform: origin at
-    /// its cell (0, 0) corner, x to the right and y up as seen from inside, z into the wall. Misplaced stickers can also
-    /// go on the free wall above and below the band (Areas): from just above the skirting to just below the ceiling,
-    /// minus whatever stands against the wall or is cut into it.
+    /// The mural room, a restorer's workroom: its layout, colliders and the rules' data. The strip runs around the room
+    /// in reading order, starting beside the door (south, west, north, east), 0.75–1.95 m above the floor, from corner
+    /// to corner (on the south wall from beside the door). The room's size follows from the walls; it is 3.8 m tall, with
+    /// two arched windows above the band on the north wall. Each wall gets a frame transform: origin at its cell (0, 0)
+    /// corner, x to the right and y up as seen from inside, z into the wall. Misplaced stickers can also go on the free
+    /// wall above and below the band (Areas): from just above the skirting up to HighestSticker, minus whatever stands
+    /// against the wall or is cut into it.
+    ///
+    /// Nothing here is drawn: the room's look (plaster, floorboards, mouldings, windows, props, baked lighting) is built
+    /// from this same layout into the scene by Tools → Sticker Game → Build &amp; Bake Room (RoomBake), and is in the
+    /// scene as LookName.
     /// </summary>
     public sealed class Room
     {
-        public const float Height = 2.7f;
+        public const string LookName = "Room look";
+        public const float Height = 3.8f;
         public const float MuralBottom = 0.75f;
+        public const float Thickness = 0.25f;
+        public const float DoorWidth = 0.86f, DoorTop = 2.04f, DoorToCorner = 0.06f;
+        /// <summary>The north windows: width, sill height, where the arch springs (its radius is half the width).</summary>
+        public const float WindowWidth = 1.1f, WindowSill = 2.15f, WindowSpring = 3.0f;
+        public const float WindowTop = WindowSpring + WindowWidth / 2;
+        /// <summary>Mouldings: skirting (height, depth), the dado rail right under the band (height, depth), crown.</summary>
+        public const float SkirtingHeight = 0.175f, SkirtingDepth = 0.02f;
+        public const float RailHeight = 0.10f, RailDepth = 0.032f;
+        public const float CrownHeight = 0.17f, CrownDepth = 0.15f;
+        /// <summary>Furniture this close to a wall must stay below the dado rail.</summary>
+        const float NearWall = 0.3f;
         /// <summary>Furniture against a wall must stay this far below the mural band.</summary>
-        const float BelowBand = MuralBottom - 0.02f;
-        const float Thickness = 0.1f;
-        const float DoorWidth = 0.86f, DoorTop = 2.04f, DoorToCorner = 0.06f;
-        /// <summary>Free wall for stickers: from this high (clear of the skirting) to this far below the ceiling.</summary>
-        const float LowestSticker = 0.11f, CeilingGap = 0.03f;
+        const float BelowBand = MuralBottom - RailHeight - 0.02f;
+        /// <summary>Free wall for stickers: from this high (clear of the skirting) up to this high.</summary>
+        const float LowestSticker = SkirtingHeight + 0.015f, HighestSticker = 2.4f;
         /// <summary>Anything within this distance in front of a wall (or set into it) keeps stickers off that part.</summary>
         const float ObstacleReach = 0.06f, ObstacleMargin = 0.01f;
         /// <summary>How close to the walls scattered pieces' centres come (most pieces reach less than this from their centre).</summary>
         const float FloorWallGap = 0.16f;
+        /// <summary>Drop cloths' collider top: their wrinkles stay below it.</summary>
+        public const float ClothTop = 0.01f;
 
         public readonly float Width;  // x
         public readonly float Depth;  // z
@@ -75,13 +131,16 @@ namespace StickerGame.Game
         public readonly List<ScatterArea> ScatterAreas = new List<ScatterArea>();
         public readonly Vector3 PlayerStart;
         public readonly float PlayerStartYaw = -40f;
+        /// <summary>The north windows' middles (x), with equal wall either side of and between them.</summary>
+        public readonly float[] WindowCenters;
+        public readonly float DoorLeft, DoorRight;
+        /// <summary>Where the south mural ends (the south-west corner is x = 0).</summary>
+        public readonly float SouthMuralEnd;
+        public readonly List<PropSpot> Props = new List<PropSpot>();
+        public readonly List<ClothSpot> Cloths = new List<ClothSpot>();
 
         readonly float _cell;
         readonly WallSpec[] _walls;
-
-        static readonly Color WallGray = new Color(0.62f, 0.63f, 0.65f);
-        static readonly Color BandPaint = new Color(0.74f, 0.74f, 0.72f);
-        static readonly Color TrimPaint = new Color(0.95f, 0.94f, 0.9f);
 
         Room(WallSpec[] walls, float cellMeters)
         {
@@ -90,6 +149,11 @@ namespace StickerGame.Game
             Width = walls[2].Width * cellMeters;
             Depth = walls[1].Width * cellMeters;
             PlayerStart = new Vector3(Width - 0.6f, 0f, 0.7f);
+            float gap = (Width - 2 * WindowWidth) / 3;
+            WindowCenters = new[] { gap + WindowWidth / 2, Width - gap - WindowWidth / 2 };
+            SouthMuralEnd = walls[0].Width * cellMeters;
+            DoorRight = Width - DoorToCorner;
+            DoorLeft = DoorRight - DoorWidth;
             Root = new GameObject("Room").transform;
             WallFrames = new Transform[walls.Length];
         }
@@ -101,12 +165,11 @@ namespace StickerGame.Game
             if (walls[1].Width != walls[3].Width)
                 throw new ArgumentException($"The west and east murals differ: {walls[1].Width} and {walls[3].Width} cells.");
             foreach (WallSpec wall in walls)
-                if (MuralBottom + wall.Height * cellMeters > Height - 0.3f)
-                    throw new ArgumentException($"{wall.Name}'s mural is too tall for the room.");
+                if (MuralBottom + wall.Height * cellMeters > WindowSill - 0.1f)
+                    throw new ArgumentException($"{wall.Name}'s mural reaches the windows.");
             var room = new Room(walls, cellMeters);
             room.BuildShell();
-            room.BuildFurniture();
-            room.BuildLights();
+            room.BuildFurnishings();
             room.BuildAreas();
             return room;
         }
@@ -116,194 +179,119 @@ namespace StickerGame.Game
 
         void BuildShell()
         {
-            // The south mural runs from beside the door (its left end, seen from inside) to the south-west corner.
-            float southMuralEnd = _walls[0].Width * _cell;
-            float doorRight = Width - DoorToCorner, doorLeft = doorRight - DoorWidth;
-            if (doorLeft < southMuralEnd + 0.03f)
+            if (DoorLeft < SouthMuralEnd + 0.03f)
                 throw new InvalidOperationException($"{_walls[0].Name}'s mural leaves no room for the door.");
-            WallFrames[0] = Frame("South frame", new Vector3(southMuralEnd, MuralBottom, 0f), Vector3.back);
+            WallFrames[0] = Frame("South frame", new Vector3(SouthMuralEnd, MuralBottom, 0f), Vector3.back);
             WallFrames[1] = Frame("West frame", new Vector3(0f, MuralBottom, 0f), Vector3.left);
             WallFrames[2] = Frame("North frame", new Vector3(0f, MuralBottom, Depth), Vector3.forward);
             WallFrames[3] = Frame("East frame", new Vector3(Width, MuralBottom, Depth), Vector3.right);
-            PaintBands();
 
-            Material wall = Materials.Solid(WallGray, 0.05f);
-            Material floor = Materials.Solid(new Color(0.78f, 0.58f, 0.38f), 0.3f);
-            Material ceiling = Materials.Solid(new Color(0.96f, 0.95f, 0.92f), 0.05f);
+            const float T = Thickness;
+            Box("Floor", new Vector3(Width / 2, -T / 2, Depth / 2), new Vector3(Width + 2 * T, T, Depth + 2 * T))
+                .AddComponent<SetDownSurface>();
+            Box("Ceiling", new Vector3(Width / 2, Height + T / 2, Depth / 2), new Vector3(Width + 2 * T, T, Depth + 2 * T))
+                .AddComponent<PastWallEdge>();
+            Box("West wall", new Vector3(-T / 2, Height / 2, Depth / 2), new Vector3(T, Height, Depth))
+                .AddComponent<WallSurface>().Wall = 1;
+            Box("East wall", new Vector3(Width + T / 2, Height / 2, Depth / 2), new Vector3(T, Height, Depth))
+                .AddComponent<WallSurface>().Wall = 3;
 
-            var floorBox = Box("Floor", new Vector3(Width / 2, -Thickness / 2, Depth / 2),
-                new Vector3(Width + 2 * Thickness, Thickness, Depth + 2 * Thickness), floor);
-            floorBox.AddComponent<SetDownSurface>();
-            Box("Ceiling", new Vector3(Width / 2, Height + Thickness / 2, Depth / 2),
-                new Vector3(Width + 2 * Thickness, Thickness, Depth + 2 * Thickness), ceiling).AddComponent<PastWallEdge>();
-
-            Box("West wall", new Vector3(-Thickness / 2, Height / 2, Depth / 2),
-                new Vector3(Thickness, Height, Depth), wall).AddComponent<WallSurface>().Wall = 1;
-            Box("North wall", new Vector3(Width / 2, Height / 2, Depth + Thickness / 2),
-                new Vector3(Width + 2 * Thickness, Height, Thickness), wall).AddComponent<WallSurface>().Wall = 2;
-
-            // East wall, around a window above the band.
-            float windowLow = MuralBottom + _walls[3].Height * _cell + 0.15f, windowHigh = Height - 0.18f;
-            float windowNear = Depth / 2 - 0.7f, windowFar = Depth / 2 + 0.7f;
-            float x = Width + Thickness / 2;
-            EastWall("below window", x, 0f, windowLow, 0f, Depth, wall);
-            EastWall("above window", x, windowHigh, Height, 0f, Depth, wall);
-            EastWall("left of window", x, windowLow, windowHigh, windowFar, Depth, wall);
-            EastWall("right of window", x, windowLow, windowHigh, 0f, windowNear, wall);
-            BuildWindow(windowNear, windowFar, windowLow, windowHigh);
+            // North wall, around the two windows; a pane-shaped collider fills each opening.
+            float z = Depth + T / 2, r = WindowWidth / 2;
+            NorthWall("below the windows", -T, Width + T, 0f, WindowSill);
+            NorthWall("above the windows", -T, Width + T, WindowTop, Height);
+            float from = -T;
+            foreach (float c in WindowCenters)
+            {
+                NorthWall("beside a window", from, c - r, WindowSill, WindowTop);
+                from = c + r;
+                Box("Window", new Vector3(c, (WindowSill + WindowTop) / 2, Depth + 0.12f), new Vector3(WindowWidth, WindowTop - WindowSill, 0.06f))
+                    .AddComponent<PastWallEdge>();
+            }
+            NorthWall("beside a window", from, Width + T, WindowSill, WindowTop);
 
             // South wall, around the door.
-            Box("South wall", new Vector3((doorLeft - Thickness) / 2, Height / 2, -Thickness / 2),
-                new Vector3(doorLeft + Thickness, Height, Thickness), wall).AddComponent<WallSurface>().Wall = 0;
-            Box("South wall by the door", new Vector3((doorRight + Width + Thickness) / 2, Height / 2, -Thickness / 2),
-                new Vector3(Width + Thickness - doorRight, Height, Thickness), wall).AddComponent<PastWallEdge>();
-            Box("South wall above door", new Vector3((doorLeft + doorRight) / 2, (DoorTop + Height) / 2, -Thickness / 2),
-                new Vector3(doorRight - doorLeft, Height - DoorTop, Thickness), wall).AddComponent<PastWallEdge>();
-            Box("Door", new Vector3((doorLeft + doorRight) / 2, DoorTop / 2, -0.02f),
-                new Vector3(doorRight - doorLeft, DoorTop, 0.04f), Materials.Solid(new Color(0.95f, 0.82f, 0.55f), 0.3f))
+            Box("South wall", new Vector3((DoorLeft - T) / 2, Height / 2, -T / 2), new Vector3(DoorLeft + T, Height, T))
+                .AddComponent<WallSurface>().Wall = 0;
+            Box("South wall by the door", new Vector3((DoorRight + Width + T) / 2, Height / 2, -T / 2),
+                new Vector3(Width + T - DoorRight, Height, T)).AddComponent<PastWallEdge>();
+            Box("South wall above door", new Vector3((DoorLeft + DoorRight) / 2, (DoorTop + Height) / 2, -T / 2),
+                new Vector3(DoorRight - DoorLeft, Height - DoorTop, T)).AddComponent<PastWallEdge>();
+            Box("Door", new Vector3((DoorLeft + DoorRight) / 2, DoorTop / 2, -0.04f), new Vector3(DoorRight - DoorLeft, DoorTop, 0.04f))
                 .AddComponent<PastWallEdge>();
-            Box("Door handle", new Vector3(doorLeft + 0.1f, 1.0f, 0.02f), new Vector3(0.12f, 0.03f, 0.04f),
-                Materials.Solid(new Color(0.95f, 0.75f, 0.1f), 0.8f)).AddComponent<PastWallEdge>();
 
-            Material skirting = Materials.Solid(new Color(0.98f, 0.98f, 0.98f), 0.2f);
-            Box("Skirting north", new Vector3(Width / 2, 0.04f, Depth - 0.008f), new Vector3(Width, 0.08f, 0.016f), skirting)
-                .AddComponent<PastWallEdge>();
-            Box("Skirting west", new Vector3(0.008f, 0.04f, Depth / 2), new Vector3(0.016f, 0.08f, Depth), skirting)
-                .AddComponent<PastWallEdge>();
-            Box("Skirting east", new Vector3(Width - 0.008f, 0.04f, Depth / 2), new Vector3(0.016f, 0.08f, Depth), skirting)
-                .AddComponent<PastWallEdge>();
-            Box("Skirting south", new Vector3(doorLeft / 2, 0.04f, 0.008f), new Vector3(doorLeft, 0.08f, 0.016f), skirting)
-                .AddComponent<PastWallEdge>();
+            // Mouldings: skirting and the dado rail (both broken by the door), the crown all round.
+            Moulding("Skirting", SkirtingHeight / 2, SkirtingHeight, SkirtingDepth, true);
+            Moulding("Dado rail", MuralBottom - RailHeight / 2, RailHeight, RailDepth, true);
+            Moulding("Crown moulding", Height - CrownHeight / 2, CrownHeight, CrownDepth, false);
         }
 
-        /// <summary>The band's paint: a lighter panel behind the mural and a trim line along its top and bottom.</summary>
-        void PaintBands()
+        void NorthWall(string name, float x0, float x1, float y0, float y1)
         {
-            const float PaintLift = 0.0003f, TrimLift = 0.0004f, Trim = 0.012f;
-            Material band = Materials.Solid(BandPaint, 0.05f);
-            Material trim = Materials.Solid(TrimPaint, 0.2f);
-            for (int w = 0; w < _walls.Length; w++)
-            {
-                float width = _walls[w].Width * _cell, height = _walls[w].Height * _cell;
-                Paint(w, "Mural band", new Rect(0f, 0f, width, height), PaintLift, band);
-                Paint(w, "Mural band trim top", new Rect(0f, height, width, Trim), TrimLift, trim);
-                Paint(w, "Mural band trim bottom", new Rect(0f, -Trim, width, Trim), TrimLift, trim);
-            }
-        }
-
-        /// <summary>A flat quad on a wall (wall-frame metres), facing into the room, with no collider.</summary>
-        void Paint(int wall, string name, Rect rect, float lift, Material material)
-        {
-            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            UnityEngine.Object.DestroyImmediate(quad.GetComponent<Collider>());
-            quad.name = $"{name} ({_walls[wall].Name})";
-            quad.transform.SetParent(WallFrames[wall], false);
-            quad.transform.localPosition = new Vector3(rect.center.x, rect.center.y, -lift);
-            quad.transform.localScale = new Vector3(rect.width, rect.height, 1f);
-            var renderer = quad.GetComponent<Renderer>();
-            renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
-
-        void EastWall(string name, float x, float yLow, float yHigh, float zLow, float zHigh, Material material)
-        {
-            if (yHigh - yLow < 0.001f || zHigh - zLow < 0.001f)
+            if (x1 - x0 < 0.001f || y1 - y0 < 0.001f)
                 return;
-            Box("East wall " + name, new Vector3(x, (yLow + yHigh) / 2, (zLow + zHigh) / 2),
-                new Vector3(Thickness, yHigh - yLow, zHigh - zLow), material).AddComponent<WallSurface>().Wall = 3;
+            Box("North wall " + name, new Vector3((x0 + x1) / 2, (y0 + y1) / 2, Depth + Thickness / 2),
+                new Vector3(x1 - x0, y1 - y0, Thickness)).AddComponent<WallSurface>().Wall = 2;
+        }
+
+        /// <summary>A moulding's collider along every wall (centre height, height, depth out from the wall).</summary>
+        void Moulding(string name, float y, float height, float depth, bool brokenByDoor)
+        {
+            Box(name + " north", new Vector3(Width / 2, y, Depth - depth / 2), new Vector3(Width, height, depth)).AddComponent<PastWallEdge>();
+            Box(name + " west", new Vector3(depth / 2, y, Depth / 2), new Vector3(depth, height, Depth)).AddComponent<PastWallEdge>();
+            Box(name + " east", new Vector3(Width - depth / 2, y, Depth / 2), new Vector3(depth, height, Depth)).AddComponent<PastWallEdge>();
+            float southEnd = brokenByDoor ? DoorLeft - 0.07f : Width;
+            Box(name + " south", new Vector3(southEnd / 2, y, depth / 2), new Vector3(southEnd, height, depth)).AddComponent<PastWallEdge>();
         }
 
         /// <summary>
-        /// The window in the east wall's opening: sky at the back, glazing bars, a sill, and a frame lining the opening.
-        /// No two parts share a face plane with each other or with the wall (coplanar faces flicker): the lining sits
-        /// inside the opening and stands 2 mm proud of the wall, the bars and lining stop short of the sky.
+        /// Two drop cloths on the floor, the work table, and a few props in the corners by the windows' wall (a crate and
+        /// a stool in the north-east, a bucket and paint tins in the north-west). Loose stickers start on the floor (the
+        /// cloths and the table catch those that land on them) and on the table.
         /// </summary>
-        void BuildWindow(float zLow, float zHigh, float yLow, float yHigh)
+        void BuildFurnishings()
         {
-            const float Lining = 0.01f, Proud = 0.002f;
-            var parts = new List<GameObject>();
-            Material frame = Materials.Solid(Color.white, 0.4f);
-            float zMid = (zLow + zHigh) / 2, yMid = (yLow + yHigh) / 2;
-            float liningDepth = Thickness * 0.8f + Proud, liningX = Width - Proud + liningDepth / 2;
-            parts.Add(Box("Window sky", new Vector3(Width + Thickness * 0.9f, yMid, zMid),
-                new Vector3(0.01f, yHigh - yLow, zHigh - zLow), Materials.Solid(new Color(0.55f, 0.78f, 1f), 0f, 1.4f)));
-            parts.Add(Box("Window sill", new Vector3(Width + 0.02f, yLow - 0.01f, zMid), new Vector3(0.14f, 0.03f, zHigh - zLow + 0.1f),
-                frame));
-            // The bars cross with their faces 1 mm apart.
-            parts.Add(Box("Window bar vertical", new Vector3(Width + Thickness * 0.6f, (yLow + yHigh - Lining) / 2, zMid),
-                new Vector3(0.03f, yHigh - yLow - Lining, 0.04f), frame));
-            parts.Add(Box("Window bar horizontal", new Vector3(Width + Thickness * 0.6f + 0.001f, yMid, zMid),
-                new Vector3(0.028f, 0.04f, zHigh - zLow - 2 * Lining), frame));
-            parts.Add(Box("Window lining top", new Vector3(liningX, yHigh - Lining / 2, zMid),
-                new Vector3(liningDepth, Lining, zHigh - zLow), frame));
-            parts.Add(Box("Window lining left", new Vector3(liningX, (yLow + yHigh - Lining) / 2, zHigh - Lining / 2),
-                new Vector3(liningDepth, yHigh - yLow - Lining, Lining), frame));
-            parts.Add(Box("Window lining right", new Vector3(liningX, (yLow + yHigh - Lining) / 2, zLow + Lining / 2),
-                new Vector3(liningDepth, yHigh - yLow - Lining, Lining), frame));
-            foreach (GameObject part in parts)
-                part.AddComponent<PastWallEdge>();
-        }
+            Cloths.Add(new ClothSpot(new Vector2(1.9f, 3.1f), new Vector2(2.3f, 1.6f), -8f));
+            Cloths.Add(new ClothSpot(new Vector2(4.4f, 1.3f), new Vector2(1.9f, 1.4f), 14f));
+            foreach (ClothSpot cloth in Cloths)
+            {
+                var go = Box("Drop cloth", new Vector3(cloth.Center.x, ClothTop / 2, cloth.Center.y), new Vector3(cloth.Size.x, ClothTop, cloth.Size.y));
+                go.transform.rotation = Quaternion.Euler(0f, cloth.Yaw, 0f);
+                go.AddComponent<SetDownSurface>();
+            }
 
-        void BuildFurniture()
-        {
-            // A bed along the north wall, under the band.
-            const float bedLeft = 0.25f, bedRight = 2.25f;
-            float bedFront = Depth - 1.0f, bedMid = (bedLeft + bedRight) / 2, bedZ = (bedFront + Depth) / 2;
-            Box("Bed frame", new Vector3(bedMid, 0.16f, bedZ), new Vector3(bedRight - bedLeft, 0.32f, Depth - bedFront - 0.01f),
-                Materials.Solid(new Color(0.2f, 0.45f, 0.85f), 0.35f));
-            Box("Mattress", new Vector3(bedMid, 0.41f, bedZ), new Vector3(bedRight - bedLeft - 0.04f, 0.18f, Depth - bedFront - 0.05f),
-                Materials.Solid(new Color(0.97f, 0.96f, 0.93f), 0.1f)).AddComponent<SetDownSurface>();
-            Box("Blanket", new Vector3(bedMid + 0.22f, 0.515f, bedZ), new Vector3(bedRight - bedLeft - 0.46f, 0.03f, Depth - bedFront - 0.02f),
-                Materials.Solid(new Color(1f, 0.78f, 0.15f), 0.1f)).AddComponent<SetDownSurface>();
-            var pillow = Box("Pillow", new Vector3(bedLeft + 0.25f, 0.55f, bedZ + 0.05f), new Vector3(0.36f, 0.1f, 0.6f),
-                Materials.Solid(new Color(1f, 0.65f, 0.75f), 0.1f));
-            CheckBelowBand(pillow);
-            ScatterAreas.Add(new ScatterArea("Bed", bedLeft + 0.5f, bedFront + 0.15f, bedRight - 0.15f, Depth - 0.15f));
+            var table = new PropSpot("table", null, new Vector3(3.6f, 0f, 3.0f), 90f, new Vector3(1.8f, 0.78f, 0.657f), true);
+            Props.Add(table);
+            Props.Add(new PropSpot("crate", null, new Vector3(5.65f, 0f, 4.55f), 180f, new Vector3(0.825f, 0.35f, 0.409f), true));
+            Props.Add(new PropSpot("stool", null, new Vector3(5.75f, 0f, 3.7f), -80f, new Vector3(0.608f, 0.42f, 0.418f), true));
+            Props.Add(new PropSpot("bucket", null, new Vector3(0.5f, 0f, 4.45f), 0f, new Vector3(0.615f, 0.35f, 0.616f), false));
+            var tin = new Vector3(0.211f, 0.255f, 0.211f);
+            Props.Add(new PropSpot("tin", "tin-0", new Vector3(0.95f, 0f, 4.6f), -30f, tin, false));
+            Props.Add(new PropSpot("tin", "tin-1", new Vector3(1.2f, 0f, 4.45f), -110f, tin, false));
+            Props.Add(new PropSpot("tin", "tin-2", new Vector3(0.55f, 0f, 3.95f), -200f, tin, false));
+            foreach (PropSpot prop in Props)
+            {
+                var go = Box(prop.Model, prop.Base + Vector3.up * (prop.Size.y / 2), prop.Size);
+                go.transform.rotation = prop.Rotation;
+                Physics.SyncTransforms();
+                if (prop.HoldsStickers)
+                    go.AddComponent<SetDownSurface>();
+                Bounds footprint = go.GetComponent<BoxCollider>().bounds;
+                bool byAWall = footprint.min.x < NearWall || footprint.min.z < NearWall ||
+                               footprint.max.x > Width - NearWall || footprint.max.z > Depth - NearWall;
+                if (byAWall && prop.Size.y > BelowBand)
+                    throw new InvalidOperationException($"The {prop.Model} ({prop.Size.y:F2} m) stands by a wall and reaches the dado rail.");
+            }
 
-            // A low toy bench against the west wall, with a few blocks.
-            const float benchDepth = 0.34f, benchHeight = 0.34f;
-            float benchNear = Depth / 2 - 0.8f, benchFar = Depth / 2 + 0.8f, benchMid = (benchNear + benchFar) / 2;
-            Material green = Materials.Solid(new Color(0.35f, 0.75f, 0.35f), 0.3f);
-            var benchTop = Box("Bench top", new Vector3(benchDepth / 2, benchHeight - 0.015f, benchMid),
-                new Vector3(benchDepth, 0.03f, benchFar - benchNear), green);
-            benchTop.AddComponent<SetDownSurface>();
-            Box("Bench body", new Vector3(benchDepth / 2 + 0.01f, (benchHeight - 0.03f) / 2, benchMid),
-                new Vector3(benchDepth - 0.02f, benchHeight - 0.03f, benchFar - benchNear), Materials.Solid(new Color(0.55f, 0.85f, 0.5f), 0.3f));
-            Box("Toy block red", new Vector3(0.15f, benchHeight + 0.04f, benchFar - 0.15f), new Vector3(0.08f, 0.08f, 0.08f), Materials.Solid(new Color(0.95f, 0.2f, 0.25f), 0.5f));
-            Box("Toy block blue", new Vector3(0.2f, benchHeight + 0.03f, benchFar - 0.27f), new Vector3(0.06f, 0.06f, 0.06f), Materials.Solid(new Color(0.2f, 0.4f, 0.95f), 0.5f));
-            CheckBelowBand(benchTop);
-            ScatterAreas.Add(new ScatterArea("Bench", 0.08f, benchNear + 0.1f, benchDepth - 0.08f, benchFar - 0.4f));
-
-            // A play table with two stools, in the middle of the room (on the rug's east end), well clear of the walls.
-            const float tableHeight = 0.52f;
-            var table = new Rect(Width / 2 + 0.2f, Depth / 2 - 0.15f, 1.0f, 0.7f);
-            Material red = Materials.Solid(new Color(0.9f, 0.25f, 0.2f), 0.4f);
-            Box("Table top", new Vector3(table.center.x, tableHeight - 0.02f, table.center.y),
-                new Vector3(table.width, 0.04f, table.height), red).AddComponent<SetDownSurface>();
-            foreach (float lx in new[] { table.xMin + 0.04f, table.xMax - 0.04f })
-            foreach (float lz in new[] { table.yMin + 0.04f, table.yMax - 0.04f })
-                Box("Table leg", new Vector3(lx, (tableHeight - 0.04f) / 2, lz), new Vector3(0.04f, tableHeight - 0.04f, 0.04f), red);
-            Material orange = Materials.Solid(new Color(1f, 0.55f, 0.15f), 0.3f);
-            Box("Stool", new Vector3(table.center.x - 0.25f, 0.15f, table.yMin - 0.25f), new Vector3(0.3f, 0.3f, 0.3f), orange);
-            Box("Stool", new Vector3(table.center.x + 0.25f, 0.15f, table.yMax + 0.25f), new Vector3(0.3f, 0.3f, 0.3f), orange);
-            ScatterAreas.Add(new ScatterArea("Table", table.xMin + 0.1f, table.yMin + 0.1f, table.xMax - 0.1f, table.yMax - 0.1f));
-
-            // Rug.
-            var rug = Box("Rug", new Vector3(Width / 2 - 0.4f, 0.005f, Depth / 2 - 0.2f), new Vector3(2.4f, 0.01f, 1.7f), Materials.Solid(new Color(0.2f, 0.7f, 0.75f), 0.05f));
-            rug.AddComponent<SetDownSurface>();
-            var rugInner = Box("Rug pattern", new Vector3(Width / 2 - 0.4f, 0.011f, Depth / 2 - 0.2f), new Vector3(1.7f, 0.002f, 1.0f), Materials.Solid(new Color(0.95f, 0.45f, 0.6f), 0.05f));
-            rugInner.AddComponent<SetDownSurface>();
-
-            // Floor: all of it up to FloorWallGap from the walls (pieces that land on the table or bench end up on them),
-            // and beside the bed.
-            ScatterAreas.Insert(0, new ScatterArea("Floor", FloorWallGap, FloorWallGap, Width - FloorWallGap, bedFront - 0.12f));
-            ScatterAreas.Insert(1, new ScatterArea("Floor by the bed", bedRight + 0.12f, bedFront, Width - FloorWallGap, Depth - FloorWallGap));
+            ScatterAreas.Add(new ScatterArea("Floor", FloorWallGap, FloorWallGap, Width - FloorWallGap, Depth - FloorWallGap));
+            // The table turned a quarter: its length runs along z.
+            ScatterAreas.Add(new ScatterArea("Table", table.Base.x - table.Size.z / 2 + 0.1f, table.Base.z - table.Size.x / 2 + 0.15f,
+                table.Base.x + table.Size.z / 2 - 0.1f, table.Base.z + table.Size.x / 2 - 0.15f));
         }
 
         /// <summary>
         /// Free wall rows below and above each band, minus every solid box (not a wall) that stands within ObstacleReach
-        /// in front of the wall or is set into it: furniture, skirting, the window and its sill. (The band's paint has no
-        /// collider.)
+        /// in front of the wall or is set into it: the mouldings, the windows.
         /// </summary>
         void BuildAreas()
         {
@@ -314,7 +302,7 @@ namespace StickerGame.Game
             {
                 Transform frame = WallFrames[w];
                 float bandTop = MuralBottom + _walls[w].Height * _cell;
-                int above = Mathf.FloorToInt((Height - CeilingGap - bandTop) / _cell + 1e-3f);
+                int above = Mathf.FloorToInt((HighestSticker - bandTop) / _cell + 1e-3f);
                 var obstacles = new List<Rect>();
                 foreach (Collider collider in Root.GetComponentsInChildren<Collider>())
                 {
@@ -348,50 +336,6 @@ namespace StickerGame.Game
             }
         }
 
-        static void CheckBelowBand(GameObject furniture)
-        {
-            float top = furniture.GetComponent<Renderer>().bounds.max.y;
-            if (top > BelowBand)
-                throw new InvalidOperationException($"{furniture.name} ({top:F2} m) reaches into the mural band.");
-        }
-
-        void BuildLights()
-        {
-            var ambient = new UnityEngine.Rendering.SphericalHarmonicsL2();
-            ambient.AddAmbientLight(new Color(0.5f, 0.49f, 0.5f));
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.5f, 0.49f, 0.5f);
-            RenderSettings.ambientProbe = ambient;
-            RenderSettings.skybox = null;
-
-            // Two ceiling lamps shine down and out (wide spots), so the ceiling right above them doesn't blow out.
-            foreach (float lampX in new[] { Width * 0.3f, Width * 0.7f })
-            {
-                Light ceiling = PointLight("Ceiling light", new Vector3(lampX, Height - 0.12f, Depth / 2),
-                    new Color(1f, 0.94f, 0.85f), 3.6f, 9f);
-                ceiling.type = LightType.Spot;
-                ceiling.spotAngle = 165f;
-                ceiling.innerSpotAngle = 90f;
-                ceiling.transform.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
-                Box("Ceiling lamp", new Vector3(lampX, Height - 0.05f, Depth / 2), new Vector3(0.4f, 0.08f, 0.4f),
-                    Materials.Solid(new Color(1f, 0.97f, 0.9f), 0f, 1.5f));
-            }
-            PointLight("Window light", new Vector3(Width - 0.6f, 2.0f, Depth / 2), new Color(0.75f, 0.85f, 1f), 0.9f, 4f);
-        }
-
-        Light PointLight(string name, Vector3 position, Color color, float intensity, float range)
-        {
-            var light = new GameObject(name).AddComponent<Light>();
-            light.transform.SetParent(Root, false);
-            light.transform.position = position;
-            light.type = LightType.Point;
-            light.color = color;
-            light.intensity = intensity;
-            light.range = range;
-            light.shadows = LightShadows.None;
-            return light;
-        }
-
         Transform Frame(string name, Vector3 origin, Vector3 intoWall)
         {
             var frame = new GameObject(name).transform;
@@ -401,14 +345,13 @@ namespace StickerGame.Game
             return frame;
         }
 
-        GameObject Box(string name, Vector3 center, Vector3 size, Material material)
+        /// <summary>An invisible box collider (the room's look is baked into the scene; see the class summary).</summary>
+        GameObject Box(string name, Vector3 center, Vector3 size)
         {
-            var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            box.name = name;
+            var box = new GameObject(name);
             box.transform.SetParent(Root, false);
             box.transform.position = center;
-            box.transform.localScale = size;
-            box.GetComponent<Renderer>().sharedMaterial = material;
+            box.AddComponent<BoxCollider>().size = size;
             return box;
         }
     }

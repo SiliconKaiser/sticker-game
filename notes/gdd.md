@@ -178,15 +178,17 @@ Undecided; Fabian is investigating tools.
 
 Goal: prove the core loop and get real numbers for pacing.
 
-- **One children's room**, 6.3 × 5.0 m: gray walls, everything else colorful. A low bed, a low toy bench, a play
-  table in the middle of the room (clear of the walls, so it isn't in the way while working on one), a window above
-  the band.
+- **One room, a restorer's workroom**, about 6.2 × 4.9 m and 3.8 m tall: warm plaster walls, plank floor, a dark wood
+  skirting and a dado rail right under the band, a painted crown moulding, the door in the south wall, two arched
+  windows above the band on the north wall (equal wall either side of and between them). A work table in the middle
+  (clear of the walls), two drop cloths on the floor, a crate and a stool in the north-east corner, a bucket and three
+  paint tins in the north-west one. Low afternoon sun through the windows and soft daylight fill, baked; a colour
+  grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m (room 2.7 m tall), running around all four walls from the door and
-  continuing around the corners and reaching right into them; no piece crosses a corner. The band is painted a
-  lighter shade than the wall, with a thin light trim line along its top and bottom, so the solution area reads apart
-  from the free wall around it.
+  continuing around the corners and reaching right into them; no piece crosses a corner. The dado rail marks its
+  bottom edge; its top edge is not marked (see decisions).
 - About **400 pieces** in total, cut as above, ~5% anchors.
-- Pieces scattered on the **floor and surfaces** (bed, bench, table) only.
+- Pieces scattered on the **floor and surfaces** (the floor with its drop cloths, and the table) only.
 - One finish for every sticker: matte paper with a slight sheen.
 - Full verb set and controls above, group snapping, red blocked hint, misplaced stickers clearly
   unstuck (tip peeling up to 4 cm off the wall, soft shadow on the wall), correct ones flat.
@@ -207,6 +209,8 @@ Goal: prove the core loop and get real numbers for pacing.
 - **Groups around corners:** the image continues around corners, but a group can't bend around one.
 - **Art pipeline** with control over region shapes.
 - Exact group circumscribed-circle threshold.
+- Does the band's top edge need a mark (a thin trim line, or the band painted a lighter shade as before), now that the
+  dado rail marks only its bottom?
 
 ## Ideas for later
 

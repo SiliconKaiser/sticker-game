@@ -236,6 +236,8 @@ namespace StickerGame.Game
             WallSpec[] walls = level.Walls;
             _murals = walls.Select(w => new MuralArt(w)).ToArray();
 
+            if (GameObject.Find(Room.LookName) == null)
+                throw new InvalidOperationException($"The scene has no \"{Room.LookName}\": run Tools → Sticker Game → Build & Bake Room.");
             _room = Room.Build(walls, _cell);
             _player = PlayerRig.Create(_room.PlayerStart, _room.PlayerStartYaw);
             string seedArgument = Argument("-seed");
@@ -1294,9 +1296,6 @@ namespace StickerGame.Game
                     case "stick":
                         game.StartCoroutine(StickAfterCarrying(game));
                         break;
-                    case "bed":
-                        OverTheBed(game);
-                        break;
                     case "offband":
                         OffTheBand(game, wide: false);
                         break;
@@ -1322,8 +1321,16 @@ namespace StickerGame.Game
                         Curled(game);
                         break;
                     case "window":
-                        game._player.SetPose(new Vector3(game._room.Width - 2.2f, 0f, game._room.Depth / 2 - 0.4f), 0f, 0f);
-                        game._player.LookAt(new Vector3(game._room.Width, 2.1f, game._room.Depth / 2));
+                        game._player.SetPose(new Vector3(game._room.Width / 2, 0f, 1.2f), 0f, 0f);
+                        game._player.LookAt(new Vector3(game._room.Width / 2, 2.4f, game._room.Depth));
+                        break;
+                    case "room-a": // the Blender preview's views (tools/props/room_preview.py)
+                        game._player.SetPose(new Vector3(0.45f, 0f, 0.45f), 0f, 0f);
+                        game._player.LookAt(new Vector3(4.2f, 1.6f, 4.9f));
+                        break;
+                    case "room-b":
+                        game._player.SetPose(new Vector3(0.5f, 0f, 4.4f), 0f, 0f);
+                        game._player.LookAt(new Vector3(5.4f, 1.1f, 0.8f));
                         break;
                     case "paused":
                         game._menu.Open();
@@ -1460,19 +1467,8 @@ namespace StickerGame.Game
                 game.Click();
             }
 
-            /// <summary>Standing at the bed's edge, holding a piece whose spot is just above the bed.</summary>
-            static void OverTheBed(GameController game)
-            {
-                Session session = game._session;
-                Piece piece = TestablePieces(game, 2)
-                    .Where(p => p.Centroid.X > 30 && p.Centroid.X < 90 && Connected(game, p))
-                    .OrderBy(p => p.Centroid.Y).First();
-                Hold(game, piece, rotation: 0);
-                Face(game, 2, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f), 1.3f);
-            }
-
             /// <summary>
-            /// Misplaced stickers on the north wall's free wall above the band and beside the bed below it; holding one
+            /// Misplaced stickers on the north wall's free wall above the band and below it; holding one
             /// more, aimed below the band (or, wide, standing back to see the whole wall).
             /// </summary>
             static void OffTheBand(GameController game, bool wide)
@@ -1482,7 +1478,7 @@ namespace StickerGame.Game
                 var spots = new[]
                 {
                     new Int2(130, area.Height + 10), new Int2(165, area.Height + 22), new Int2(205, area.Height + 8),
-                    new Int2(128, -20), new Int2(170, -12), new Int2(60, -28) // the last one is over the bed
+                    new Int2(128, -20), new Int2(170, -12), new Int2(60, -28) // the last one just above the skirting
                 };
                 IEnumerator<Piece> loose = TestablePieces(game, 0).Where(p => p.Max.Y - p.Min.Y < 16).GetEnumerator();
                 foreach (Int2 spot in spots)

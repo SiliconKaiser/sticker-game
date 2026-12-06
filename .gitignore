@@ -100,3 +100,6 @@ __pycache__/
 
 # Mono crash dumps
 mono_crash.*
+
+# Downloaded Poly Haven sources and the Blender preview (tools/props makes them again)
+/art/

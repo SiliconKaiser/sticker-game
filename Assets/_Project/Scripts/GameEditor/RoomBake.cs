@@ -1,0 +1,655 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using StickerGame.Core;
+using StickerGame.Game;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace StickerGame.GameEditor
+{
+    /// <summary>
+    /// Builds the room's look into Assets/Scenes/Room.unity (as Room.LookName) from the game's own room layout (Room), and
+    /// bakes its lighting: plaster walls with the door and two arched windows, plank floor, mouldings, window frames,
+    /// the door, drop cloths, props (Assets/_Project/Art/Room/Props, from Poly Haven via tools/props), a low sun through
+    /// the windows, a soft fill from the ceiling (daylight bouncing round a bright room), light probes for the stickers,
+    /// and the colour grade (a global volume). The game builds only the room's colliders at runtime.
+    ///
+    /// Tools → Sticker Game → Build &amp; Bake Room, or in batch mode:
+    /// scripts/editor.sh batch -executeMethod StickerGame.GameEditor.RoomBake.BuildAndBake -quit -logFile local/logs/bake.log
+    /// Generated meshes and materials go to Assets/_Project/Art/Room/Generated; lightmaps next to the scene.
+    /// </summary>
+    public static class RoomBake
+    {
+        const string ScenePath = "Assets/Scenes/Room.unity";
+        const string Art = "Assets/_Project/Art/Room";
+        const string Generated = Art + "/Generated";
+
+        // Light, matched to the Blender preview (tools/props/room_preview.py).
+        const float SunIntensity = 2.2f;
+        static readonly Vector3 SunDirection = new Vector3(0.3f, -0.6f, -1f);
+        static readonly Color SunColor = new Color(1f, 0.9f, 0.78f);
+        const float FillIntensity = 1.0f, BounceIntensity = 0.35f;
+        static readonly Color FillColor = new Color(1f, 0.93f, 0.85f);
+        /// <summary>The sky seen through the windows (linear colour × strength); lights the room through them.</summary>
+        static readonly Color SkyColor = new Color(0.8f, 0.88f, 1f);
+        const float SkyStrength = 6f;
+        // Colour grade.
+        const float Exposure = 1.0f, Saturation = 25f, BloomThreshold = 1.1f, BloomIntensity = 0.3f;
+        const float TexelsPerMetre = 40f;
+
+        // Texture tiles (metres per repeat) and materials.
+        const float PlasterTile = 2.2f, CeilingTile = 3.3f, FloorTile = 2.86f, ClothTile = 0.83f;
+
+        [MenuItem("Tools/Sticker Game/Build & Bake Room")]
+        public static void BuildAndBake()
+        {
+            Build();
+            Bake();
+        }
+
+        static void Build()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            foreach (GameObject old in scene.GetRootGameObjects().Where(g => g.name == Room.LookName).ToList())
+                UnityEngine.Object.DestroyImmediate(old);
+
+            var config = new GameConfig();
+            Level level = Levels.MuralRoom(art =>
+            {
+                var cells = Resources.Load<TextAsset>(art + "-cells");
+                if (cells == null)
+                    throw new InvalidOperationException($"Missing Resources/{art}-cells.bytes.");
+                return cells.bytes;
+            });
+            Room room = Room.Build(level.Walls, config.CellMm / 1000f);
+            UnityEngine.Object.DestroyImmediate(room.Root.gameObject); // only its layout is needed here
+
+            Directory.CreateDirectory(Generated);
+            foreach (string file in Directory.GetFiles(Generated).Where(f => !f.EndsWith(".meta")))
+                AssetDatabase.DeleteAsset(file.Replace('\\', '/'));
+            PrepareTextures();
+
+            var root = new GameObject(Room.LookName);
+            var look = new Look(root.transform);
+            BuildSurfaces(look, room);
+            BuildMouldings(look, room);
+            BuildWindows(look, room);
+            BuildDoor(look, room);
+            BuildCloths(look, room);
+            BuildProps(look, room);
+            BuildLighting(root.transform, room);
+            BuildGrade(root.transform);
+            foreach (Transform t in root.GetComponentsInChildren<Transform>())
+                if (t.name != "Sky")
+                    GameObjectUtility.SetStaticEditorFlags(t.gameObject,
+                        StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic);
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+        }
+
+        static void Bake()
+        {
+            float started = Time.realtimeSinceStartup;
+            if (!Lightmapping.Bake() || LightmapSettings.lightmaps.Length == 0)
+                throw new InvalidOperationException("The lightmap bake failed (see the log; \"Light baking failed\").");
+            EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
+            AssetDatabase.SaveAssets();
+            Debug.Log($"Baked the room: {LightmapSettings.lightmaps.Length} lightmap(s) in {Time.realtimeSinceStartup - started:F0} s.");
+        }
+
+        // ---------- surfaces ----------
+
+        static void BuildSurfaces(Look look, Room room)
+        {
+            float W = room.Width, D = room.Depth, H = Room.Height;
+            var plaster = new MeshBuilder(PlasterTile);
+            plaster.Quad(new Vector3(0, 0, 0), new Vector3(0, 0, D), new Vector3(0, H, D), new Vector3(0, H, 0), Vector3.right);
+            plaster.Quad(new Vector3(W, 0, 0), new Vector3(W, 0, D), new Vector3(W, H, D), new Vector3(W, H, 0), Vector3.left);
+            // South, around the door.
+            plaster.Rect(0f, room.DoorLeft, 0f, H, 0f, Vector3.forward);
+            plaster.Rect(room.DoorRight, W, 0f, H, 0f, Vector3.forward);
+            plaster.Rect(room.DoorLeft, room.DoorRight, Room.DoorTop, H, 0f, Vector3.forward);
+            // North, around the two arched windows; their openings' sides, sills and arches.
+            float r = Room.WindowWidth / 2;
+            plaster.Rect(0f, W, 0f, Room.WindowSill, D, Vector3.back);
+            plaster.Rect(0f, W, Room.WindowTop, H, D, Vector3.back);
+            float from = 0f;
+            foreach (float c in room.WindowCenters)
+            {
+                plaster.Rect(from, c - r, Room.WindowSill, Room.WindowTop, D, Vector3.back);
+                from = c + r;
+                Arch arch = new Arch(c, r);
+                // Above the arc, up to the opening's top: thin vertical strips.
+                for (int i = 0; i < Arch.Steps; i++)
+                {
+                    Vector3 a = arch.Point(i, D), b = arch.Point(i + 1, D);
+                    plaster.Quad(a, b, new Vector3(b.x, Room.WindowTop, D), new Vector3(a.x, Room.WindowTop, D), Vector3.back);
+                }
+                float back = D + Room.Thickness;
+                plaster.Quad(new Vector3(c - r, Room.WindowSill, D), new Vector3(c + r, Room.WindowSill, D),
+                    new Vector3(c + r, Room.WindowSill, back), new Vector3(c - r, Room.WindowSill, back), Vector3.up);
+                plaster.Quad(new Vector3(c - r, Room.WindowSill, D), new Vector3(c - r, Room.WindowSpring, D),
+                    new Vector3(c - r, Room.WindowSpring, back), new Vector3(c - r, Room.WindowSill, back), Vector3.right);
+                plaster.Quad(new Vector3(c + r, Room.WindowSill, D), new Vector3(c + r, Room.WindowSpring, D),
+                    new Vector3(c + r, Room.WindowSpring, back), new Vector3(c + r, Room.WindowSill, back), Vector3.left);
+                for (int i = 0; i < Arch.Steps; i++)
+                    plaster.SmoothQuad(arch.Point(i, D), arch.Point(i + 1, D), arch.Point(i + 1, back), arch.Point(i, back),
+                        arch.Inward(i), arch.Inward(i + 1), arch.Inward(i + 1), arch.Inward(i));
+            }
+            plaster.Rect(from, W, Room.WindowSill, Room.WindowTop, D, Vector3.back);
+            look.Add("Walls", plaster, look.Textured("Plaster", "plaster", 0.05f));
+
+            var floor = new MeshBuilder(FloorTile);
+            floor.Quad(new Vector3(0, 0, 0), new Vector3(W, 0, 0), new Vector3(W, 0, D), new Vector3(0, 0, D), Vector3.up);
+            look.Add("Floor", floor, look.Textured("Floor", "floor", 0.35f));
+            var ceiling = new MeshBuilder(CeilingTile);
+            ceiling.Quad(new Vector3(0, H, 0), new Vector3(W, H, 0), new Vector3(W, H, D), new Vector3(0, H, D), Vector3.down);
+            look.Add("Ceiling", ceiling, look.Textured("Ceiling", "ceiling", 0.05f));
+        }
+
+        static void BuildMouldings(Look look, Room room)
+        {
+            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom;
+            // Wall runs (start, end on the floor plane, normal into the room); the door breaks the lower ones.
+            var south = (new Vector3(room.DoorLeft - 0.07f, 0, 0), Vector3.zero, Vector3.forward);
+            var west = (Vector3.zero, new Vector3(0, 0, D), Vector3.right);
+            var north = (new Vector3(0, 0, D), new Vector3(W, 0, D), Vector3.back);
+            var east = (new Vector3(W, 0, D), new Vector3(W, 0, 0), Vector3.left);
+            var southFull = (new Vector3(W, 0, 0), Vector3.zero, Vector3.forward);
+            var broken = new[] { south, west, north, east };
+            var closed = new[] { west, north, east, southFull };
+
+            var wood = new MeshBuilder(1f);
+            wood.Sweep(broken, new[] { (0f, 0f), (0.02f, 0f), (0.02f, 0.15f), (0.012f, 0.165f), (0.01f, Room.SkirtingHeight), (0f, Room.SkirtingHeight) });
+            float rb = B - Room.RailHeight;
+            wood.Sweep(broken, new[] { (0f, rb), (0.018f, rb + 0.005f), (0.03f, rb + 0.025f), (0.032f, rb + 0.07f), (0.026f, rb + 0.092f), (0.012f, B + 0.002f), (0f, B + 0.002f) });
+            look.Add("Skirting and rail", wood, look.Plain("Trim wood", new Color(0.30f, 0.17f, 0.08f), 0.45f));
+
+            var crown = new MeshBuilder(1f);
+            crown.Sweep(closed, new[] { (0f, H - 0.17f), (0.02f, H - 0.16f), (0.03f, H - 0.13f), (0.06f, H - 0.09f), (0.1f, H - 0.05f), (0.13f, H - 0.03f), (0.15f, H - 0.02f), (0.15f, H) }); // no top face: it would lie in the ceiling
+            look.Add("Crown moulding", crown, look.Plain("Trim paint", new Color(0.92f, 0.89f, 0.82f), 0.3f));
+        }
+
+        static void BuildWindows(Look look, Room room)
+        {
+            float D = room.Depth, r = Room.WindowWidth / 2, sill = Room.WindowSill, spring = Room.WindowSpring;
+            float f0 = D + 0.09f, f1 = D + 0.15f; // the frame sits in the middle of the wall's thickness
+            const float bar = 0.05f;
+            var paint = new MeshBuilder(1f);
+            var sky = new MeshBuilder(1f);
+            foreach (float c in room.WindowCenters)
+            {
+                paint.Box(new Vector3(c - r, sill, f0), new Vector3(c - r + bar, spring, f1));
+                paint.Box(new Vector3(c + r - bar, sill, f0), new Vector3(c + r, spring, f1));
+                paint.Box(new Vector3(c - r, sill, f0), new Vector3(c + r, sill + bar, f1));
+                paint.Box(new Vector3(c - 0.025f, sill, f0), new Vector3(c + 0.025f, spring, f1));
+                paint.Box(new Vector3(c - r, spring - 0.03f, f0), new Vector3(c + r, spring + 0.03f, f1));
+                // The arched frame: a ring from r - bar to r, its face and inner edge.
+                var outer = new Arch(c, r);
+                var inner = new Arch(c, r - bar);
+                for (int i = 0; i < Arch.Steps; i++)
+                {
+                    paint.Quad(outer.Point(i, f0), outer.Point(i + 1, f0), inner.Point(i + 1, f0), inner.Point(i, f0), Vector3.back);
+                    paint.SmoothQuad(inner.Point(i, f0), inner.Point(i + 1, f0), inner.Point(i + 1, f1), inner.Point(i, f1),
+                        inner.Inward(i), inner.Inward(i + 1), inner.Inward(i + 1), inner.Inward(i));
+                }
+                paint.Box(new Vector3(c - r - 0.08f, sill - 0.035f, D - 0.06f), new Vector3(c + r + 0.08f, sill, D + 0.12f));
+                float back = D + Room.Thickness - 0.01f;
+                sky.Quad(new Vector3(c - r, sill, back), new Vector3(c + r, sill, back), new Vector3(c + r, Room.WindowTop, back),
+                    new Vector3(c - r, Room.WindowTop, back), Vector3.back);
+            }
+            look.Add("Window frames", paint, look.Plain("Window paint", new Color(0.95f, 0.95f, 0.93f), 0.4f));
+            look.Add("Sky", sky, look.Unlit("Sky", SkyColor * 1.4f), lightmapped: false);
+        }
+
+        static void BuildDoor(Look look, Room room)
+        {
+            float l = room.DoorLeft, r = room.DoorRight, top = Room.DoorTop;
+            var door = new MeshBuilder(1f);
+            door.Box(new Vector3(l, 0, -0.06f), new Vector3(r, top, -0.02f));
+            look.Add("Door", door, look.Plain("Door wood", new Color(0.36f, 0.22f, 0.11f), 0.5f));
+            var trim = new MeshBuilder(1f);
+            trim.Box(new Vector3(l - 0.07f, 0, -0.01f), new Vector3(l, top + 0.07f, 0.025f));
+            trim.Box(new Vector3(r, 0, -0.01f), new Vector3(r + 0.06f, top + 0.07f, 0.025f));
+            trim.Box(new Vector3(l - 0.07f, top, -0.01f), new Vector3(r + 0.06f, top + 0.07f, 0.025f));
+            trim.Box(new Vector3(l, 0, -0.06f), new Vector3(l + 0.005f, top, 0f)); // jambs
+            trim.Box(new Vector3(r - 0.005f, 0, -0.06f), new Vector3(r, top, 0f));
+            trim.Box(new Vector3(l, top - 0.005f, -0.06f), new Vector3(r, top, 0f));
+            foreach ((float z0, float z1) in new[] { (0.25f, 0.95f), (1.15f, 1.85f) })
+                trim.Box(new Vector3(l + 0.12f, z0, -0.025f), new Vector3(r - 0.12f, z1, -0.015f));
+            look.Add("Door frame", trim, look.Material("Trim wood"));
+            var handle = new MeshBuilder(1f);
+            handle.Box(new Vector3(l + 0.06f, 0.98f, -0.02f), new Vector3(l + 0.17f, 1.01f, 0.03f));
+            look.Add("Door handle", handle, look.Plain("Brass", new Color(0.75f, 0.55f, 0.2f), 0.7f, metallic: 0.9f));
+        }
+
+        static void BuildCloths(Look look, Room room)
+        {
+            var random = new System.Random(3);
+            int k = 0;
+            foreach (ClothSpot spot in room.Cloths)
+            {
+                const int N = 60;
+                var rotation = Quaternion.Euler(0f, spot.Yaw, 0f);
+                var vertices = new List<Vector3>();
+                for (int j = 0; j <= N; j++)
+                for (int i = 0; i <= N; i++)
+                {
+                    float x = (i / (float)N - 0.5f) * spot.Size.x, z = (j / (float)N - 0.5f) * spot.Size.y;
+                    float y = 0.004f + 0.0025f * (0.5f * Mathf.Sin(x * 9 + z * 4) + 0.3f * Mathf.Sin(z * 13 - x * 3) + 0.2f * (float)random.NextDouble());
+                    float edge = j / (float)N;
+                    if (edge < 0.05f)
+                        y += 0.004f * Mathf.Pow(1 - edge / 0.05f, 2);
+                    y = Mathf.Min(y, Room.ClothTop - 0.001f);
+                    vertices.Add(new Vector3(spot.Center.x, 0f, spot.Center.y) + rotation * new Vector3(x, y, z));
+                }
+                var cloth = new MeshBuilder(ClothTile);
+                cloth.Grid(vertices, N + 1, Vector3.up);
+                look.Add($"Drop cloth {++k}", cloth, look.Textured("Drop cloth", "cloth", 0.05f), smoothNormals: true);
+            }
+        }
+
+        static void BuildProps(Look look, Room room)
+        {
+            int k = 0;
+            foreach (PropSpot spot in room.Props)
+            {
+                string path = $"{Art}/Props/{spot.Model}.fbx";
+                var importer = (ModelImporter)AssetImporter.GetAtPath(path)
+                               ?? throw new InvalidOperationException($"Missing {path} (tools/props/export_props.py).");
+                if (importer.materialImportMode != ModelImporterMaterialImportMode.None || !importer.generateSecondaryUV)
+                {
+                    importer.materialImportMode = ModelImporterMaterialImportMode.None;
+                    importer.generateSecondaryUV = true;
+                    importer.SaveAndReimport();
+                }
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                var pivot = new GameObject($"{spot.Model} {++k}").transform;
+                pivot.SetParent(look.Root, false);
+                var instance = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                instance.transform.SetParent(pivot, false);
+                // Fit it into its spot: base centred on the pivot, scaled per axis to the spot's size; then turn.
+                Bounds b = Bounds(instance);
+                Vector3 s = instance.transform.localScale;
+                instance.transform.localScale = new Vector3(s.x * spot.Size.x / b.size.x, s.y * spot.Size.y / b.size.y, s.z * spot.Size.z / b.size.z);
+                b = Bounds(instance);
+                instance.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);
+                pivot.SetPositionAndRotation(spot.Base, spot.Rotation);
+                string colorMap = spot.Variant != null ? $"{Art}/Textures/{spot.Variant}-color.jpg" : $"{Art}/Props/{spot.Model}-color.jpg";
+                Material material = look.Prop(spot.Variant ?? spot.Model, colorMap, $"{Art}/Props/{spot.Model}-normal.jpg");
+                foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>())
+                    renderer.sharedMaterials = Enumerable.Repeat(material, renderer.sharedMaterials.Length).ToArray();
+            }
+        }
+
+        static Bounds Bounds(GameObject go)
+        {
+            Renderer[] renderers = go.GetComponentsInChildren<Renderer>();
+            Bounds b = renderers[0].bounds;
+            foreach (Renderer renderer in renderers)
+                b.Encapsulate(renderer.bounds);
+            return b;
+        }
+
+        // ---------- light and grade ----------
+
+        static void BuildLighting(Transform root, Room room)
+        {
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.transform.SetParent(root, false);
+            sun.transform.rotation = Quaternion.LookRotation(SunDirection);
+            sun.type = LightType.Directional;
+            sun.lightmapBakeType = LightmapBakeType.Baked;
+            sun.color = SunColor;
+            sun.intensity = SunIntensity;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowAngle = 1.5f;
+
+            var fill = new GameObject("Ceiling fill").AddComponent<Light>();
+            fill.transform.SetParent(root, false);
+            fill.transform.SetPositionAndRotation(new Vector3(room.Width / 2, Room.Height - 0.05f, room.Depth / 2),
+                Quaternion.LookRotation(Vector3.down, Vector3.forward));
+            fill.type = LightType.Rectangle;
+            fill.lightmapBakeType = LightmapBakeType.Baked;
+            fill.areaSize = new Vector2(room.Width - 0.6f, room.Depth - 0.6f);
+            fill.color = FillColor;
+            fill.intensity = FillIntensity;
+
+            // Light bounced up off the sunlit floor and the drop cloths: keeps the ceiling as bright as the walls.
+            var up = new GameObject("Ceiling bounce").AddComponent<Light>();
+            up.transform.SetParent(root, false);
+            up.transform.SetPositionAndRotation(new Vector3(room.Width / 2, Room.Height - 0.6f, room.Depth / 2),
+                Quaternion.LookRotation(Vector3.up, Vector3.forward));
+            up.type = LightType.Rectangle;
+            up.lightmapBakeType = LightmapBakeType.Baked;
+            up.areaSize = new Vector2(room.Width - 0.6f, room.Depth - 0.6f);
+            up.color = FillColor;
+            up.intensity = BounceIntensity;
+
+            var probes = new GameObject("Light probes").AddComponent<LightProbeGroup>();
+            probes.transform.SetParent(root, false);
+            var positions = new List<Vector3>();
+            for (float x = 0.3f; x < room.Width; x += 0.8f)
+            for (float z = 0.3f; z < room.Depth; z += 0.8f)
+            foreach (float y in new[] { 0.1f, 0.8f, 1.6f, 2.6f, 3.5f })
+                positions.Add(new Vector3(x, y, z));
+            probes.probePositions = positions.ToArray();
+
+            RenderSettings.skybox = null;
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = Gamma(SkyColor * SkyStrength);
+            var settings = new LightingSettings
+            {
+                name = "Room lighting",
+                bakedGI = true,
+                realtimeGI = false,
+                lightmapper = LightingSettings.Lightmapper.ProgressiveCPU,
+                lightmapResolution = TexelsPerMetre,
+                lightmapPadding = 4,
+                lightmapMaxSize = 2048,
+                directSampleCount = 32,
+                indirectSampleCount = 256,
+                environmentSampleCount = 256,
+                maxBounces = 4,
+                indirectScale = 1.4f,
+                ao = true,
+                aoMaxDistance = 0.3f,
+                aoExponentIndirect = 0.3f,
+                aoExponentDirect = 0f,
+                directionalityMode = LightmapsMode.NonDirectional,
+                lightmapCompression = LightmapCompression.NormalQuality,
+                filteringMode = LightingSettings.FilterMode.Auto,
+            };
+            string settingsPath = $"{Generated}/Room lighting.lighting";
+            AssetDatabase.CreateAsset(settings, settingsPath);
+            Lightmapping.lightingSettings = settings;
+        }
+
+        static void BuildGrade(Transform root)
+        {
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, $"{Generated}/Colour grade.asset");
+            var tone = profile.Add<Tonemapping>();
+            tone.mode.Override(TonemappingMode.Neutral);
+            var adjust = profile.Add<ColorAdjustments>();
+            adjust.postExposure.Override(Exposure);
+            adjust.saturation.Override(Saturation);
+            var bloom = profile.Add<Bloom>();
+            bloom.threshold.Override(BloomThreshold);
+            bloom.intensity.Override(BloomIntensity);
+            foreach (VolumeComponent component in profile.components)
+                AssetDatabase.AddObjectToAsset(component, profile);
+            var volume = new GameObject("Colour grade").AddComponent<Volume>();
+            volume.transform.SetParent(root, false);
+            volume.isGlobal = true;
+            volume.sharedProfile = profile;
+        }
+
+        static Color Gamma(Color linear) => new Color(Mathf.LinearToGammaSpace(linear.r), Mathf.LinearToGammaSpace(linear.g),
+            Mathf.LinearToGammaSpace(linear.b), 1f);
+
+        static void PrepareTextures()
+        {
+            foreach (string path in Directory.GetFiles(Art, "*.jpg", SearchOption.AllDirectories).Select(p => p.Replace('\\', '/')))
+            {
+                var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+                bool normal = path.EndsWith("-normal.jpg");
+                TextureImporterType type = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+                if (importer.textureType != type || importer.maxTextureSize != 1024)
+                {
+                    importer.textureType = type;
+                    importer.maxTextureSize = 1024;
+                    importer.SaveAndReimport();
+                }
+            }
+        }
+
+        // ---------- helpers ----------
+
+        /// <summary>The look's root, its materials (saved as assets) and meshes (saved as assets, lightmap UVs added).</summary>
+        sealed class Look
+        {
+            public readonly Transform Root;
+            readonly Dictionary<string, Material> _materials = new Dictionary<string, Material>();
+
+            public Look(Transform root) => Root = root;
+
+            public Material Material(string name) => _materials[name];
+
+            public Material Textured(string name, string texture, float smoothness)
+            {
+                if (_materials.TryGetValue(name, out Material existing))
+                    return existing;
+                Material m = Lit(name, smoothness);
+                m.SetTexture("_BaseMap", Load($"{Art}/Textures/{texture}-color.jpg"));
+                Normal(m, $"{Art}/Textures/{texture}-normal.jpg", 0.6f);
+                return Save(name, m);
+            }
+
+            public Material Prop(string name, string colorMap, string normalMap)
+            {
+                if (_materials.TryGetValue(name, out Material existing))
+                    return existing;
+                Material m = Lit(name, 0.25f);
+                m.SetTexture("_BaseMap", Load(colorMap));
+                Normal(m, normalMap, 1f);
+                return Save(name, m);
+            }
+
+            public Material Plain(string name, Color linear, float smoothness, float metallic = 0f)
+            {
+                Material m = Lit(name, smoothness);
+                m.SetColor("_BaseColor", linear.gamma);
+                m.SetFloat("_Metallic", metallic);
+                return Save(name, m);
+            }
+
+            public Material Unlit(string name, Color linear)
+            {
+                var m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = name };
+                m.SetColor("_BaseColor", Gamma(linear));
+                return Save(name, m);
+            }
+
+            static Material Lit(string name, float smoothness)
+            {
+                var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name };
+                m.SetFloat("_Smoothness", smoothness);
+                return m;
+            }
+
+            static void Normal(Material m, string path, float strength)
+            {
+                m.SetTexture("_BumpMap", Load(path));
+                m.SetFloat("_BumpScale", strength);
+                m.EnableKeyword("_NORMALMAP");
+            }
+
+            static Texture2D Load(string path) => AssetDatabase.LoadAssetAtPath<Texture2D>(path)
+                                                  ?? throw new InvalidOperationException($"Missing {path} (tools/props/prepare_room_textures.py).");
+
+            Material Save(string name, Material m)
+            {
+                AssetDatabase.CreateAsset(m, $"{Generated}/{name}.mat");
+                _materials[name] = m;
+                return m;
+            }
+
+            public void Add(string name, MeshBuilder builder, Material material, bool lightmapped = true, bool smoothNormals = false)
+            {
+                Mesh mesh = builder.ToMesh(name, smoothNormals);
+                if (lightmapped)
+                {
+                    UnwrapParam.SetDefaults(out UnwrapParam unwrap);
+                    Unwrapping.GenerateSecondaryUVSet(mesh, unwrap);
+                }
+                AssetDatabase.CreateAsset(mesh, $"{Generated}/{name}.asset");
+                var go = new GameObject(name);
+                go.transform.SetParent(Root, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = material;
+                if (!lightmapped)
+                {
+                    renderer.shadowCastingMode = ShadowCastingMode.Off;
+                    renderer.receiveGI = ReceiveGI.LightProbes;
+                }
+            }
+        }
+
+        /// <summary>A window's semicircular arch: points from the right end (angle 0) over the top to the left end.</summary>
+        readonly struct Arch
+        {
+            public const int Steps = 32;
+            readonly float _c, _r;
+
+            public Arch(float centerX, float radius)
+            {
+                _c = centerX;
+                _r = radius;
+            }
+
+            float Angle(int i) => Mathf.PI * i / Steps;
+            public Vector3 Point(int i, float z) => new Vector3(_c + _r * Mathf.Cos(Angle(i)), Room.WindowSpring + _r * Mathf.Sin(Angle(i)), z);
+            public Vector3 Inward(int i) => new Vector3(-Mathf.Cos(Angle(i)), -Mathf.Sin(Angle(i)), 0f);
+        }
+
+        /// <summary>
+        /// Collects world-space geometry; UVs are a world box projection (tile metres per repeat), by each face's main
+        /// axis. Faces are wound to face their given direction.
+        /// </summary>
+        sealed class MeshBuilder
+        {
+            readonly float _tile;
+            readonly List<Vector3> _vertices = new List<Vector3>();
+            readonly List<Vector3> _normals = new List<Vector3>();
+            readonly List<Vector2> _uvs = new List<Vector2>();
+            readonly List<int> _triangles = new List<int>();
+
+            public MeshBuilder(float tile) => _tile = tile;
+
+            Vector2 Uv(Vector3 p, Vector3 facing)
+            {
+                Vector3 a = new Vector3(Mathf.Abs(facing.x), Mathf.Abs(facing.y), Mathf.Abs(facing.z));
+                Vector2 uv = a.y >= a.x && a.y >= a.z ? new Vector2(p.x, p.z) : a.x >= a.z ? new Vector2(p.z, p.y) : new Vector2(p.x, p.y);
+                return uv / _tile;
+            }
+
+            int Vertex(Vector3 p, Vector3 normal, Vector3 uvAxis)
+            {
+                _vertices.Add(p);
+                _normals.Add(normal);
+                _uvs.Add(Uv(p, uvAxis));
+                return _vertices.Count - 1;
+            }
+
+            /// <summary>A flat quad (corners in order round it) facing `facing`.</summary>
+            public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 facing) =>
+                SmoothQuad(a, b, c, d, facing, facing, facing, facing);
+
+            public void SmoothQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 na, Vector3 nb, Vector3 nc, Vector3 nd)
+            {
+                Vector3 facing = (na + nb + nc + nd).normalized;
+                if (Vector3.Dot(Vector3.Cross(b - a, c - a), facing) < 0f)
+                {
+                    (b, d) = (d, b);
+                    (nb, nd) = (nd, nb);
+                }
+                int i0 = Vertex(a, na, facing), i1 = Vertex(b, nb, facing), i2 = Vertex(c, nc, facing), i3 = Vertex(d, nd, facing);
+                _triangles.AddRange(new[] { i0, i1, i2, i0, i2, i3 });
+            }
+
+            /// <summary>A rectangle in a wall's plane z = z (x0..x1, y0..y1).</summary>
+            public void Rect(float x0, float x1, float y0, float y1, float z, Vector3 facing)
+            {
+                if (x1 - x0 < 0.001f || y1 - y0 < 0.001f)
+                    return;
+                Quad(new Vector3(x0, y0, z), new Vector3(x1, y0, z), new Vector3(x1, y1, z), new Vector3(x0, y1, z), facing);
+            }
+
+            /// <summary>An axis-aligned box's six faces.</summary>
+            public void Box(Vector3 min, Vector3 max)
+            {
+                Vector3 c(int i) => new Vector3((i & 1) == 0 ? min.x : max.x, (i & 2) == 0 ? min.y : max.y, (i & 4) == 0 ? min.z : max.z);
+                Quad(c(0), c(1), c(3), c(2), Vector3.back);
+                Quad(c(4), c(5), c(7), c(6), Vector3.forward);
+                Quad(c(0), c(2), c(6), c(4), Vector3.left);
+                Quad(c(1), c(3), c(7), c(5), Vector3.right);
+                Quad(c(0), c(1), c(5), c(4), Vector3.down);
+                Quad(c(2), c(3), c(7), c(6), Vector3.up);
+            }
+
+            /// <summary>
+            /// A profile [(out from the wall, height)] swept along wall runs [(start, end, normal into the room)]. The
+            /// profile runs from the wall at the bottom, out and up, back to the wall at the top, so each facet faces
+            /// to the right of its direction; facets are flat.
+            /// </summary>
+            public void Sweep((Vector3 start, Vector3 end, Vector3 inward)[] runs, (float d, float h)[] profile)
+            {
+                foreach ((Vector3 start, Vector3 end, Vector3 inward) in runs)
+                {
+                    Vector3 P(Vector3 at, int k) => at + inward * profile[k].d + Vector3.up * profile[k].h;
+                    for (int i = 0; i + 1 < profile.Length; i++)
+                    {
+                        float dd = profile[i + 1].d - profile[i].d, dh = profile[i + 1].h - profile[i].h;
+                        Vector3 n = (inward * dh - Vector3.up * dd).normalized;
+                        Quad(P(start, i), P(end, i), P(end, i + 1), P(start, i + 1), n);
+                    }
+                    foreach (Vector3 at in new[] { start, end })
+                    {
+                        Vector3 along = (end - start).normalized * (at == start ? -1f : 1f);
+                        for (int k = 1; k + 1 < profile.Length; k++)
+                            Triangle(P(at, 0), P(at, k), P(at, k + 1), along);
+                    }
+                }
+            }
+
+            void Triangle(Vector3 a, Vector3 b, Vector3 c, Vector3 facing)
+            {
+                if (Vector3.Cross(b - a, c - a).sqrMagnitude < 1e-12f)
+                    return;
+                if (Vector3.Dot(Vector3.Cross(b - a, c - a), facing) < 0f)
+                    (b, c) = (c, b);
+                _triangles.AddRange(new[] { Vertex(a, facing, facing), Vertex(b, facing, facing), Vertex(c, facing, facing) });
+            }
+
+            /// <summary>A grid of vertices (rows of `columns`), facing roughly `facing`; normals are recomputed.</summary>
+            public void Grid(List<Vector3> points, int columns, Vector3 facing)
+            {
+                int start = _vertices.Count;
+                foreach (Vector3 p in points)
+                    Vertex(p, facing, facing);
+                int rows = points.Count / columns;
+                for (int j = 0; j + 1 < rows; j++)
+                for (int i = 0; i + 1 < columns; i++)
+                {
+                    int a = start + j * columns + i, b = a + 1, c = a + columns + 1, d = a + columns;
+                    if (Vector3.Dot(Vector3.Cross(_vertices[b] - _vertices[a], _vertices[c] - _vertices[a]), facing) < 0f)
+                        (b, d) = (d, b);
+                    _triangles.AddRange(new[] { a, b, c, a, c, d });
+                }
+            }
+
+            public Mesh ToMesh(string name, bool recomputeNormals)
+            {
+                var mesh = new Mesh { name = name, indexFormat = _vertices.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+                mesh.SetVertices(_vertices);
+                mesh.SetNormals(_normals);
+                mesh.SetUVs(0, _uvs);
+                mesh.SetTriangles(_triangles, 0);
+                if (recomputeNormals)
+                    mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+                mesh.RecalculateTangents();
+                return mesh;
+            }
+        }
+    }
+}

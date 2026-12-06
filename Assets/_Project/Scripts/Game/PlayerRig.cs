@@ -162,6 +162,8 @@ namespace StickerGame.Game
             rig.Camera.clearFlags = CameraClearFlags.SolidColor;
             rig.Camera.backgroundColor = new Color(0.1f, 0.1f, 0.12f);
             rig.Camera.cullingMask = ~(1 << HeldLayer);
+            // The room's colour grade (a global volume baked into the scene with the room's look) applies to this view.
+            rig.Camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             cameraGo.tag = "MainCamera";
             cameraGo.AddComponent<AudioListener>();
 

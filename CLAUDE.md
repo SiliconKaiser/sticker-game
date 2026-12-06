@@ -59,14 +59,22 @@ Names in use:
   `Mixer` (the audio mixer's volumes and the music), `PauseMenu` (IMGUI; Resume, Settings, Reset), `Settings` (the
   player's settings, PlayerPrefs), `PlayerRig` (and `Controls`, the bindings and the menu's binding list; held items are on `PlayerRig.HeldLayer`, drawn
 by an overlay camera over the room).
-- Editor assembly `StickerGame.GameEditor`: `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**),
+- The room's look is not built at runtime: `Room` (in `RoomBuilder.cs`) makes only its layout and colliders, and
+  `RoomBake` (**Tools → Sticker Game → Build & Bake Room**; headless: `scripts/editor.sh batch -executeMethod
+  StickerGame.GameEditor.RoomBake.BuildAndBake -quit -logFile local/logs/bake.log`, ~2 min) builds the visible room
+  from that layout into `Room.unity` as "Room look" (meshes and materials in `Art/Room/Generated`), with its lights,
+  light probes and colour grade, and bakes the lightmaps. Rebake after changing the room's layout or `RoomBake`.
+  Props and textures come from Poly Haven: `tools/props/fetch_polyhaven.py` downloads them to `art/` (not tracked),
+  `prepare_room_textures.py` and `export_props.py` (Blender) write `Art/Room/Textures` and `Art/Room/Props`;
+  `room_preview.py` renders the Blender preview of the room.
+- Editor assembly `StickerGame.GameEditor`: `RoomBake`, `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**),
   `AudioSetup` (**Tools → Sticker Game → Create Audio Mixer**, `Resources/Audio/Mixer.mixer`) and `MusicImport`
   (music under `Resources/Music/` streams on desktop, stays compressed in memory on the web) and `SoundImport`
   (sound effects under `Resources/Audio/` preload, decompressed).
 - Murals are cut offline (`tools/cutter/regions.py`, then `tools/cutter/export.py`; see `notes/cutter.md`). Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map) and `-cells.bytes`
   (the core's cell grid), read at runtime.
-- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|bed|offband|offband-wide|pickup|corner|pinned|toss|curl|window|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|down> -seed N`.
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|offband|offband-wide|pickup|corner|pinned|toss|curl|window|room-a|room-b|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|down> -seed N`.
 
 ## How this project is synced
 

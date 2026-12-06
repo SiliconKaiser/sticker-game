@@ -2,7 +2,10 @@
     "name": "StickerGame.GameEditor",
     "rootNamespace": "StickerGame.GameEditor",
     "references": [
-        "StickerGame.Game"
+        "StickerGame.Core",
+        "StickerGame.Game",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [
         "Editor"
