@@ -63,6 +63,8 @@ namespace StickerGame.Game
         const float LowestSticker = 0.11f, CeilingGap = 0.03f;
         /// <summary>Anything within this distance in front of a wall (or set into it) keeps stickers off that part.</summary>
         const float ObstacleReach = 0.06f, ObstacleMargin = 0.01f;
+        /// <summary>How close to the walls scattered pieces' centres come (most pieces reach less than this from their centre).</summary>
+        const float FloorWallGap = 0.16f;
 
         public readonly float Width;  // x
         public readonly float Depth;  // z
@@ -292,9 +294,10 @@ namespace StickerGame.Game
             var rugInner = Box("Rug pattern", new Vector3(Width / 2 - 0.4f, 0.011f, Depth / 2 - 0.2f), new Vector3(1.7f, 0.002f, 1.0f), Materials.Solid(new Color(0.95f, 0.45f, 0.6f), 0.05f));
             rugInner.AddComponent<SetDownSurface>();
 
-            // Floor: the open middle (pieces that land under the table end up on it), and beside the bed.
-            ScatterAreas.Insert(0, new ScatterArea("Floor", 0.6f, 0.6f, Width - 0.5f, bedFront - 0.25f));
-            ScatterAreas.Insert(1, new ScatterArea("Floor by the bed", bedRight + 0.25f, bedFront, Width - 0.5f, Depth - 0.4f));
+            // Floor: all of it up to FloorWallGap from the walls (pieces that land on the table or bench end up on them),
+            // and beside the bed.
+            ScatterAreas.Insert(0, new ScatterArea("Floor", FloorWallGap, FloorWallGap, Width - FloorWallGap, bedFront - 0.12f));
+            ScatterAreas.Insert(1, new ScatterArea("Floor by the bed", bedRight + 0.12f, bedFront, Width - FloorWallGap, Depth - FloorWallGap));
         }
 
         /// <summary>

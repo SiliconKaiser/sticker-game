@@ -104,6 +104,8 @@ too big).
   down on free floor or a table, stick to the wall, peel a misplaced sticker off.
 - **Full hands never drop anything by themselves:** clicking a loose piece with all 5 held says no (the stack flashes
   amber). Only Drop or a click on free floor puts one down.
+- **Scattered** over the furniture and the whole floor, up to about 16 cm from the walls. Anything set down on the
+  floor or a table rests on top of stickers it would overlap, as at the start.
 - **Stickers are 2 mm thick** physically (the art in the middle), so loose ones never sit exactly on the floor.
 - **Picking up keeps the turn you see:** a piece comes into the hand at the 90° step closest to how it looked on
   screen as it lay, so it doesn't spin round on the way up.
@@ -124,7 +126,7 @@ too big).
 | Inspect (hold: bring it close; mouse or right stick tilts) | right mouse button | Y |
 | Drop | G | X |
 | Pause menu | Esc / P | Start (also closes it) |
-| Debug overlay (not listed in the menu) | ` (backtick) | Back |
+| Debug overlay (development builds only; not listed in the menu) | ` (backtick) | Back |
 
 ### HUD
 
@@ -153,7 +155,7 @@ too big).
   - Audio: **music** and **sound effects** volume, default 70% and 80% (through the audio mixer, notes/audio.md).
   - Controls: **mouse sensitivity** and **controller sensitivity** (0.25–3×, default 1×), invert Y for each, and one
     list of the bindings with a column for each (as in the table above).
-- A **debug overlay** (backtick) shows frame rate, build, seeds, piece states, the player's position, and what the aim
+- A **debug overlay** (backtick; development builds and the Editor only, not release builds) shows frame rate, build, seeds, piece states, the player's position, and what the aim
   and placement preview are.
 - **Sound effects** for every verb and outcome, and calm piano **music** (see notes/audio.md).
 

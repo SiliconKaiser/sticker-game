@@ -166,15 +166,37 @@ namespace StickerGame.Game
             SettleWatcher.Landed -= OnLanded;
         }
 
-        /// <summary>The game's own mouse cursor (a gold dot in a ring; tools/promo/cursor.py), wherever the mouse shows.</summary>
-        static void SetCursor()
+        Texture2D _pointerTexture;
+        bool _pointerShown;
+
+        /// <summary>
+        /// The game's own mouse pointer (a gold dot in a ring; tools/promo/cursor.py), drawn by the game where the mouse
+        /// is (browsers ignored Unity's hardware cursor); the system pointer stays hidden.
+        /// </summary>
+        void SetCursor()
         {
             TextAsset png = Resources.Load<TextAsset>("Cursors/cursor")
                             ?? throw new InvalidOperationException("Missing Resources/Cursors/cursor.bytes.");
-            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!texture.LoadImage(png.bytes))
+            _pointerTexture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!_pointerTexture.LoadImage(png.bytes))
                 throw new InvalidOperationException("Resources/Cursors/cursor.bytes isn't a PNG.");
-            Cursor.SetCursor(texture, new Vector2(texture.width / 2f, texture.height / 2f), CursorMode.Auto);
+            Cursor.visible = false;
+        }
+
+        void ShowPointer(bool shown)
+        {
+            _pointerShown = shown;
+            Cursor.visible = false;
+        }
+
+        void DrawPointer(float scale)
+        {
+            if (!_pointerShown || Event.current.type != EventType.Repaint)
+                return;
+            float size = _pointerTexture.width * Mathf.Max(1f, scale * 0.8f);
+            Vector2 at = Event.current.mousePosition;
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(at.x - size / 2f, at.y - size / 2f, size, size), _pointerTexture);
         }
 
         void CountStartingCorrect()
@@ -297,19 +319,29 @@ namespace StickerGame.Game
         /// </summary>
         void Scatter()
         {
-            const float gap = 0.0002f;
             Physics.SyncTransforms();
             foreach (ScatterSpot spot in _session.Scatter)
             {
                 ScatterArea area = _room.ScatterAreas[spot.Surface];
                 float x = Mathf.Lerp(area.Min.x, area.Max.x, spot.UPermille / 1000f);
                 float z = Mathf.Lerp(area.Min.y, area.Max.y, spot.VPermille / 1000f);
-                float y = SurfaceBelow(new Vector3(x, Room.Height - 0.2f, z));
-                _views.LayFlat(spot.Group, new Vector3(x, y + StickerViews.HalfThickness + gap, z), spot.YawDegrees);
-                float top = _views.TopOfStickersUnder(spot.Group, y);
-                if (top > y)
-                    _views.LayFlat(spot.Group, new Vector3(x, top + StickerViews.HalfThickness + gap, z), spot.YawDegrees);
+                LayOnPile(spot.Group, x, z, SurfaceBelow(new Vector3(x, Room.Height - 0.2f, z)), spot.YawDegrees);
             }
+            Physics.SyncTransforms();
+        }
+
+        /// <summary>
+        /// Lays a group flat on a surface at height y; if it would overlap stickers already lying there, it rests on top
+        /// of them instead (each is 2 mm thick), so it never shares their depth and flickers.
+        /// </summary>
+        void LayOnPile(int group, float x, float z, float y, float yaw)
+        {
+            const float gap = 0.0002f;
+            _views.LayFlat(group, new Vector3(x, y + StickerViews.HalfThickness + gap, z), yaw);
+            Physics.SyncTransforms();
+            float top = _views.TopOfStickersUnder(group, y);
+            if (top > y)
+                _views.LayFlat(group, new Vector3(x, top + StickerViews.HalfThickness + gap, z), yaw);
             Physics.SyncTransforms();
         }
 
@@ -341,7 +373,7 @@ namespace StickerGame.Game
                 UpdateIntro();
                 return;
             }
-            if (_controls.Debug.WasPressedThisFrame())
+            if (Debug.isDebugBuild && _controls.Debug.WasPressedThisFrame()) // development builds and the Editor only
                 _showDebug = !_showDebug;
             if (_resetRequested)
             {
@@ -468,7 +500,7 @@ namespace StickerGame.Game
         {
             _menu.Open();
             Cursor.lockState = CursorLockMode.Confined; // kept in the window (not possible in a browser)
-            Cursor.visible = true;
+            ShowPointer(true);
             _padPlaying = false;
             Time.timeScale = 0f;
             _mixer.PauseMusic();
@@ -484,7 +516,7 @@ namespace StickerGame.Game
             if (pad)
             {
                 _padPlaying = true;
-                Cursor.visible = false;
+                ShowPointer(false);
             }
             else
                 CaptureMouse();
@@ -497,7 +529,7 @@ namespace StickerGame.Game
         void CaptureMouse()
         {
             Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
+            ShowPointer(false);
             _padPlaying = false;
             _lockRequestedAt = Time.unscaledTime;
         }
@@ -521,7 +553,7 @@ namespace StickerGame.Game
             _introYaw = _player.Yaw;
             _introPitch = _player.Pitch;
             Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = false;
+            ShowPointer(false);
             UpdateIntroView();
         }
 
@@ -533,7 +565,7 @@ namespace StickerGame.Game
             UpdateIntroView();
             if (_scripted)
                 return;
-            Cursor.visible = PlayShowing;
+            ShowPointer(PlayShowing);
             Cursor.lockState = PlayShowing ? CursorLockMode.Confined : CursorLockMode.None;
             bool pad = Gamepad.current != null && PadTouched(Gamepad.current);
             bool anything = pad || Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
@@ -884,7 +916,7 @@ namespace StickerGame.Game
                     return;
                 case TargetKind.Surface:
                     if (_session.SelectedSlot >= 0 && _target.DistanceMm <= _config.PickupReachMm)
-                        SetDown(_target.Point, _target.Normal);
+                        SetDown(_target.Point);
                     return;
             }
         }
@@ -903,12 +935,12 @@ namespace StickerGame.Game
             return (Mathf.RoundToInt(counterClockwise / 90f) % 4 + 4) % 4;
         }
 
-        void SetDown(Vector3 point, Vector3 normal)
+        void SetDown(Vector3 point)
         {
             int group = _session.Release();
             if (group < 0)
                 return;
-            _views.LayFlat(group, point + normal * (StickerViews.HalfThickness + 0.0002f), _player.Yaw);
+            LayOnPile(group, point.x, point.z, point.y, _player.Yaw);
             _sfx.Play("set-down", 0.8f);
         }
 
@@ -1087,6 +1119,7 @@ namespace StickerGame.Game
             if (_introTime >= 0f)
             {
                 DrawIntro(scale);
+                DrawPointer(scale);
                 return;
             }
             bool paused = _menu.IsOpen;
@@ -1103,6 +1136,7 @@ namespace StickerGame.Game
             _toasts.RemoveAll(t => t.Until <= Time.time);
 
             _menu.Draw(scale);
+            DrawPointer(scale);
             if (_showDebug)
                 DrawDebug(scale);
         }
