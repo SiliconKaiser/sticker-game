@@ -209,7 +209,7 @@ def world_bounds(objs):
     return Vector([min(p[i] for p in pts) for i in range(3)]), Vector([max(p[i] for p in pts) for i in range(3)])
 
 
-def place_model(asset, at, yaw_deg, height=None, tint=None, stretch_to=None):
+def place_model(asset, at, yaw_deg, height=None, stretch_to=None):
     """Imports a Poly Haven glTF, optionally scales it to a height, sets it on the floor (or at at.z) at at, turned."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(next((PH / asset).glob("*.gltf"))))
@@ -236,19 +236,6 @@ def place_model(asset, at, yaw_deg, height=None, tint=None, stretch_to=None):
     root.location -= pivot.location
     pivot.rotation_euler.z = math.radians(yaw_deg)
     bpy.context.view_layer.update()
-    if tint:
-        for o in objs:
-            for slot in getattr(o, "material_slots", []):
-                m = slot.material.copy()
-                slot.material = m
-                bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-                link = bsdf.inputs["Base Color"].links[0] if bsdf.inputs["Base Color"].links else None
-                hue = m.node_tree.nodes.new("ShaderNodeHueSaturation")
-                hue.inputs["Hue"].default_value = tint[0]
-                hue.inputs["Saturation"].default_value = tint[1]
-                if link:
-                    m.node_tree.links.new(link.from_socket, hue.inputs["Color"])
-                    m.node_tree.links.new(hue.outputs["Color"], bsdf.inputs["Base Color"])
     return objs
 
 
@@ -331,12 +318,6 @@ cloth("Drop cloth 2", 4.4, 1.3, 1.9, 1.4, -14)
 
 
 # ---------- props ----------
-place_model("wooden_stool_02", (5.75, 3.7), 80, height=0.42)
-place_model("wooden_crate_01", (5.65, 4.55), 180)
-place_model("wooden_bucket_02", (0.5, 4.45), 0)
-place_model("can_rusted", (0.95, 4.6), 30, tint=(0.0, 1.0), height=0.255)
-place_model("can_rusted", (1.2, 4.45), 110, tint=(0.33, 0.7), height=0.255)
-place_model("can_rusted", (0.55, 3.95), 200, tint=(0.6, 0.6), height=0.255)
 table = place_model("WoodenTable_01", (3.6, 3.0), 75, stretch_to=0.78)
 table_top = world_bounds(table)[1].z
 

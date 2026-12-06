@@ -9,6 +9,8 @@ namespace StickerGame.Core
         // --- Level ---
         /// <summary>Share of each wall's pieces that start correctly placed as anchors, in per mille.</summary>
         public int AnchorPermille = 50;
+        /// <summary>The pieces in the four corners of each wall's band start correctly placed (besides the anchors).</summary>
+        public bool PreSolveWallCorners = true;
 
         // --- Placing ---
         /// <summary>The snap hint needs the aim within this percentage of the held item's piece width.</summary>

@@ -14,8 +14,7 @@ from mathutils import Vector
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "art/polyhaven"
 OUT = ROOT / "Assets/_Project/Art/Room/Props"
-PROPS = {"table": "WoodenTable_01", "crate": "wooden_crate_01", "stool": "wooden_stool_02",
-         "bucket": "wooden_bucket_02", "tin": "can_rusted"}
+PROPS = {"table": "WoodenTable_01"}
 OUT.mkdir(parents=True, exist_ok=True)
 
 for name, asset in PROPS.items():

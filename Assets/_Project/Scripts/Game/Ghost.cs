@@ -9,8 +9,8 @@ namespace StickerGame.Game
 {
     /// <summary>
     /// The placement preview on the wall: the held item's shape where it would go. White = sticks here (not its spot),
-    /// pulsing green = snaps (its own spot, or onto pieces it belongs with), red = can't go here. A snap also makes the
-    /// outline it would share with the pieces it snaps to glow.
+    /// pulsing green = snaps (its own spot, or onto pieces it belongs with), red = can't go here. A snap, also one that
+    /// something is in the way of, makes the outline it would share with the pieces it snaps to glow.
     /// </summary>
     public sealed class Ghost
     {
@@ -102,18 +102,20 @@ namespace StickerGame.Game
 
         /// <summary>
         /// For a snap, glows along the outline the held pieces would share with the pieces they snap to: correctly
-        /// placed ones (its own spot) or the groups it joins.
+        /// placed ones (its own spot) or the groups it joins. A blocked snap glows too, so the player sees which pieces
+        /// it belongs with while clearing the way.
         /// </summary>
         void ShowBorderGlow(PlacementPreview preview, Session session, float age)
         {
             _snapTo.Clear();
-            if (preview.Kind == PlacementKind.Correct)
+            PlacementKind snap = preview.Kind == PlacementKind.Blocked ? preview.BlockedSnap : preview.Kind;
+            if (snap == PlacementKind.Correct)
             {
                 foreach (Group other in session.Groups)
                     if (other.State == GroupState.Correct)
                         _snapTo.UnionWith(other.Pieces);
             }
-            else if (preview.Kind == PlacementKind.Join)
+            else if (snap == PlacementKind.Join)
                 foreach (int id in preview.JoinGroups)
                     _snapTo.UnionWith(session.GetGroup(id).Pieces);
 

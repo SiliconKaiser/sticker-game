@@ -46,18 +46,15 @@ namespace StickerGame.Game
     public readonly struct PropSpot
     {
         public readonly string Model;
-        /// <summary>Which colour map (props with variants: the paint tins), or null for the model's own.</summary>
-        public readonly string Variant;
         public readonly Vector3 Base;
         public readonly float Yaw;
         /// <summary>Width (x), height (y) and depth (z) before turning.</summary>
         public readonly Vector3 Size;
         public readonly bool HoldsStickers;
 
-        public PropSpot(string model, string variant, Vector3 at, float yaw, Vector3 size, bool holdsStickers)
+        public PropSpot(string model, Vector3 at, float yaw, Vector3 size, bool holdsStickers)
         {
             Model = model;
-            Variant = variant;
             Base = at;
             Yaw = yaw;
             Size = size;
@@ -245,9 +242,9 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Two drop cloths on the floor, the work table, and a few props in the corners by the windows' wall (a crate and
-        /// a stool in the north-east, a bucket and paint tins in the north-west). Loose stickers start on the floor (the
-        /// cloths and the table catch those that land on them) and on the table.
+        /// Two drop cloths on the floor and the work table; the corners stay clear, so nothing stands between the player
+        /// and the walls. Loose stickers start on the floor (the cloths and the table catch those that land on them) and
+        /// on the table.
         /// </summary>
         void BuildFurnishings()
         {
@@ -260,15 +257,8 @@ namespace StickerGame.Game
                 go.AddComponent<SetDownSurface>();
             }
 
-            var table = new PropSpot("table", null, new Vector3(3.6f, 0f, 3.0f), 90f, new Vector3(1.8f, 0.78f, 0.657f), true);
+            var table = new PropSpot("table", new Vector3(3.6f, 0f, 3.0f), 90f, new Vector3(1.8f, 0.78f, 0.657f), true);
             Props.Add(table);
-            Props.Add(new PropSpot("crate", null, new Vector3(5.65f, 0f, 4.55f), 180f, new Vector3(0.825f, 0.35f, 0.409f), true));
-            Props.Add(new PropSpot("stool", null, new Vector3(5.75f, 0f, 3.7f), -80f, new Vector3(0.608f, 0.42f, 0.418f), true));
-            Props.Add(new PropSpot("bucket", null, new Vector3(0.5f, 0f, 4.45f), 0f, new Vector3(0.615f, 0.35f, 0.616f), false));
-            var tin = new Vector3(0.211f, 0.255f, 0.211f);
-            Props.Add(new PropSpot("tin", "tin-0", new Vector3(0.95f, 0f, 4.6f), -30f, tin, false));
-            Props.Add(new PropSpot("tin", "tin-1", new Vector3(1.2f, 0f, 4.45f), -110f, tin, false));
-            Props.Add(new PropSpot("tin", "tin-2", new Vector3(0.55f, 0f, 3.95f), -200f, tin, false));
             foreach (PropSpot prop in Props)
             {
                 var go = Box(prop.Model, prop.Base + Vector3.up * (prop.Size.y / 2), prop.Size);

@@ -44,6 +44,11 @@ namespace StickerGame.GameEditor
 
         // Texture tiles (metres per repeat) and materials.
         const float PlasterTile = 2.2f, CeilingTile = 3.3f, FloorTile = 2.86f, ClothTile = 0.83f;
+        /// <summary>
+        /// The work table is painted (its wood's grain still shows in the normal map): a cool slate green-blue, so it stands
+        /// out from the warm floorboards and plaster. sRGB.
+        /// </summary>
+        static readonly Color TablePaint = new Color(0.27f, 0.42f, 0.43f);
 
         [MenuItem("Tools/Sticker Game/Build & Bake Room")]
         public static void BuildAndBake()
@@ -282,8 +287,10 @@ namespace StickerGame.GameEditor
                 b = Bounds(instance);
                 instance.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);
                 pivot.SetPositionAndRotation(spot.Base, spot.Rotation);
-                string colorMap = spot.Variant != null ? $"{Art}/Textures/{spot.Variant}-color.jpg" : $"{Art}/Props/{spot.Model}-color.jpg";
-                Material material = look.Prop(spot.Variant ?? spot.Model, colorMap, $"{Art}/Props/{spot.Model}-normal.jpg");
+                string normalMap = $"{Art}/Props/{spot.Model}-normal.jpg";
+                Material material = spot.Model == "table"
+                    ? look.PaintedProp(spot.Model, TablePaint.linear, normalMap)
+                    : look.Prop(spot.Model, $"{Art}/Props/{spot.Model}-color.jpg", normalMap);
                 foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>())
                     renderer.sharedMaterials = Enumerable.Repeat(material, renderer.sharedMaterials.Length).ToArray();
             }
@@ -439,6 +446,17 @@ namespace StickerGame.GameEditor
                     return existing;
                 Material m = Lit(name, 0.25f);
                 m.SetTexture("_BaseMap", Load(colorMap));
+                Normal(m, normalMap, 1f);
+                return Save(name, m);
+            }
+
+            /// <summary>A prop painted one colour over its own normal map.</summary>
+            public Material PaintedProp(string name, Color linear, string normalMap)
+            {
+                if (_materials.TryGetValue(name, out Material existing))
+                    return existing;
+                Material m = Lit(name, 0.3f);
+                m.SetColor("_BaseColor", linear.gamma);
                 Normal(m, normalMap, 1f);
                 return Save(name, m);
             }

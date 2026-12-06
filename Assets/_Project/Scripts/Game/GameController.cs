@@ -117,6 +117,12 @@ namespace StickerGame.Game
         ulong _scatterSeed;
         /// <summary>Playing with a controller: the game runs without locking the mouse.</summary>
         bool _padPlaying;
+        /// <summary>The controller was the last device used (not the mouse or keyboard): on-screen hints name its buttons.</summary>
+        bool _usingPad;
+        /// <summary>Rotations of a held piece so far; the rotate hint shows until there have been RotateHintUntil.</summary>
+        int _rotations;
+        const int RotateHintUntil = 3;
+        float _rotateHintAlpha;
         /// <summary>When play last asked for the mouse; the browser may take a moment to capture it.</summary>
         float _lockRequestedAt = float.NegativeInfinity;
         /// <summary>Seconds into the intro; negative when it isn't showing.</summary>
@@ -367,6 +373,7 @@ namespace StickerGame.Game
 
             CountFrame();
             TrackPointer();
+            TrackInputDevice();
             if (_introTime >= 0f)
             {
                 UpdateIntro();
@@ -450,8 +457,8 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Makes the stickers in the way of the ghost's spot flash amber (the ghost itself is red there), so the player
-        /// sees what to peel off; clears the ones no longer in the way.
+        /// Makes the stickers in the way of the ghost's spot pulse red (like the ghost there), so the player sees what to
+        /// peel off; clears the ones no longer in the way.
         /// </summary>
         void HighlightBlockers(int[] blockers)
         {
@@ -459,9 +466,9 @@ namespace StickerGame.Game
                 if (Array.IndexOf(blockers, id) < 0 && _session.GroupExists(id))
                     _views.Highlight(id, Color.clear);
             // A slow, gentle pulse (about 0.8 per second, strength 0.3-0.48), noticeable without strobing.
-            var amber = new Color(1f, 0.72f, 0.1f, 0.3f + 0.18f * (0.5f + 0.5f * Mathf.Sin(Time.time * 5f)));
+            var red = new Color(1f, 0.15f, 0.1f, 0.3f + 0.18f * (0.5f + 0.5f * Mathf.Sin(Time.time * 5f)));
             foreach (int id in blockers)
-                _views.Highlight(id, amber);
+                _views.Highlight(id, red);
             _highlighted = blockers;
         }
 
@@ -519,6 +526,7 @@ namespace StickerGame.Game
             }
             else
                 CaptureMouse();
+            _usingPad = pad;
             _sfx.Play("resume", 0.5f, 0f);
             _resumedAt = Time.unscaledTime;
             _resumeClickHeld = true;
@@ -744,7 +752,10 @@ namespace StickerGame.Game
             if (_controls.RotateRight.WasPressedThisFrame())
                 _session.Rotate(-1);
             if (holding && (_controls.RotateLeft.WasPressedThisFrame() || _controls.RotateRight.WasPressedThisFrame()))
+            {
                 _sfx.Play("rotate", 0.5f);
+                _rotations++;
+            }
             if (_controls.CyclePrevious.WasPressedThisFrame())
                 _session.Cycle(-1);
             if (_controls.CycleNext.WasPressedThisFrame())
@@ -1121,6 +1132,7 @@ namespace StickerGame.Game
             if (!paused)
                 Reticle.Draw(_reticle, new Vector2(Screen.width / 2f, Screen.height / 2f), scale, Time.time, Time.time - _reticleSince);
             DrawProgress(scale);
+            DrawRotateHint(scale, paused);
 
             float y = 60 * scale;
             foreach ((string text, float until) in _toasts.Where(t => t.Until > Time.time))
@@ -1134,6 +1146,44 @@ namespace StickerGame.Game
             DrawPointer(scale);
             if (_showDebug)
                 DrawDebug(scale);
+        }
+
+        /// <summary>
+        /// Whether the controller or the mouse and keyboard was used last. A tilted stick or a pressed button means the
+        /// controller; a key, a mouse button, the scroll wheel or a real mouse move (not a pixel's jitter) means the
+        /// mouse and keyboard.
+        /// </summary>
+        void TrackInputDevice()
+        {
+            if (_scripted)
+                return;
+            if (Gamepad.current != null && PadTouched(Gamepad.current))
+                _usingPad = true;
+            else if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
+                     Mouse.current != null && (Mouse.current.leftButton.wasPressedThisFrame ||
+                                               Mouse.current.rightButton.wasPressedThisFrame ||
+                                               Mouse.current.scroll.ReadValue().sqrMagnitude > 0.01f ||
+                                               Mouse.current.delta.ReadValue().sqrMagnitude > 9f))
+                _usingPad = false;
+        }
+
+        /// <summary>
+        /// "Press Q or E to rotate" (or the controller's buttons, whichever was used last) under the crosshair while a
+        /// piece is held, until the player has rotated a few times. Fades in and out.
+        /// </summary>
+        void DrawRotateHint(float scale, bool paused)
+        {
+            bool show = !paused && !_inspecting && _session.SelectedSlot >= 0 && _rotations < RotateHintUntil;
+            if (Event.current.type == EventType.Repaint)
+                _rotateHintAlpha = Mathf.MoveTowards(_rotateHintAlpha, show ? 1f : 0f, Time.unscaledDeltaTime * 3f);
+            if (_rotateHintAlpha <= 0f)
+                return;
+            (string _, string keyboard, string pad) = Controls.Map.First(m => m.Action == "Rotate");
+            string keys = string.Join(" or ", (_usingPad ? pad : keyboard).Split('·').Select(k => k.Trim()));
+            Color color = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, _rotateHintAlpha);
+            Shadowed(new Rect(0, Screen.height * 0.72f, Screen.width, 40 * scale), $"Press {keys} to rotate", _big);
+            GUI.color = color;
         }
 
         void EnsureStyles()
@@ -1286,6 +1336,11 @@ namespace StickerGame.Game
                         Hold(game, LoosePieceNear(game, 1, new Vector2(0.2f, 0.3f)), rotation: 0);
                         game._session.SelectSlot(1);
                         game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
+                        break;
+                    case "hand-pad": // the hand, with the controller as the last device used
+                        Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 1);
+                        game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
+                        game._usingPad = true;
                         break;
                     case "progress":
                         Progress(game);

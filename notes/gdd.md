@@ -35,6 +35,8 @@ No failure, no timer, no score, no pressure.
   geometry. The mural isn't constrained by the room shape (open; see decisions).
 - **Anchors:** about **5% of pieces**, spread evenly, never on an edge. Placed at load, they look exactly like
   correctly placed pieces.
+- **Pre-solved corners:** the pieces in the four corners of each wall's band also start correctly placed (besides the
+  anchors; 16 in the mural room). They show the mural's size and give the edges a place to start.
 - The whole house is open from the start. No progressive unlocking of rooms (it would force each room's pieces to
   live in that room).
 - **Sections:** completing a section plays a small animation. A section is presumably one theme region (open).
@@ -71,8 +73,9 @@ While aiming a held piece/group at the wall, a snap preview shows when all of th
 
 Together these make sweeping the walls with a piece impractical. If the target spot is blocked by a misplaced
 sticker, the preview still shows at the snapped position but **red** ("can't place here"), and the stickers in the
-way **pulse amber** (slowly, about once a second, and gently), so the player knows what to peel off. A snap that can
-go in (its own spot, or a join) makes the **outline it would share** with the pieces it snaps to **glow** green. The same tolerance applies to snapping onto a misplaced
+way **pulse red** (slowly, about once a second, and gently), so the player knows what to peel off. A snap (its own
+spot, or a join), also a blocked one, makes the **outline it would share** with the pieces it snaps to **glow** green,
+so the player sees which pieces it belongs with. The same tolerance applies to snapping onto a misplaced
 group (below), and so does the blocked preview: a join spot that's in the way still shows (unless the group would be
 too big).
 
@@ -143,6 +146,8 @@ too big).
   ring (pick up / peel), a ring with ticks (put it here: on the wall, or down on free floor), a green popping ring
   (snaps into place), red ring with a slash (can't go here), amber ring with a slash (hands full). The ghost on the
   wall shows where it would go.
+- **Rotate hint:** while a piece is held, "Press Q or E to rotate" shows below the crosshair (with a controller: "Press
+  LB or RB to rotate"; it follows whichever was used last), until the player has rotated 3 times.
 - Top left: **pieces left** (not yet in their own spot), one total for the room. Finishing a section still announces
   it.
 - The **pause menu** (Esc / Start; also shown at the start, with Play): **Resume**, **Settings**, **Reset** (asks
@@ -181,8 +186,8 @@ Goal: prove the core loop and get real numbers for pacing.
 - **One room, a restorer's workroom**, about 6.2 × 4.9 m and 3.8 m tall: warm plaster walls, plank floor, a dark wood
   skirting and a dado rail right under the band, a painted crown moulding, the door in the south wall, two arched
   windows above the band on the north wall (equal wall either side of and between them). A work table in the middle
-  (clear of the walls), two drop cloths on the floor, a crate and a stool in the north-east corner, a bucket and three
-  paint tins in the north-west one. Low afternoon sun through the windows and soft daylight fill, baked; a colour
+  (clear of the walls), painted slate green-blue so it stands out from the warm floor and walls, and two drop cloths
+  on the floor. The corners stay clear (no props in the way). Low afternoon sun through the windows and soft daylight fill, baked; a colour
   grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m (room 2.7 m tall), running around all four walls from the door and
   continuing around the corners and reaching right into them; no piece crosses a corner. The dado rail marks its

@@ -74,7 +74,7 @@ by an overlay camera over the room).
 - Murals are cut offline (`tools/cutter/regions.py`, then `tools/cutter/export.py`; see `notes/cutter.md`). Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map) and `-cells.bytes`
   (the core's cell grid), read at runtime.
-- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|offband|offband-wide|pickup|corner|pinned|toss|curl|window|room-a|room-b|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|down> -seed N`.
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|offband|offband-wide|pickup|corner|pinned|toss|curl|window|room-a|room-b|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|down|hand-pad> -seed N`.
 
 ## How this project is synced
 

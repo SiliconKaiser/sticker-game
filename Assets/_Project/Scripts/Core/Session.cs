@@ -31,20 +31,28 @@ namespace StickerGame.Core
         public readonly int Rotation;
         /// <summary>In wall millimetres (see Group.Offset).</summary>
         public readonly Int2 Offset;
-        /// <summary>For Join: the groups it merges with; the first one survives.</summary>
+        /// <summary>
+        /// For Join, and for Blocked when the blocked snap is a join: the groups it merges with (would merge with);
+        /// the first one survives.
+        /// </summary>
         public readonly int[] JoinGroups;
         /// <summary>For Blocked: the stuck groups in the way (empty when only the wall's edge, furniture or a window is).</summary>
         public readonly int[] Blockers;
+        /// <summary>For Blocked: the snap it would be if nothing were in the way (Correct or Join).</summary>
+        public readonly PlacementKind BlockedSnap;
 
         public PlacementPreview(PlacementKind kind, int wall = -1, int rotation = 0, Int2 offset = default,
-            int[] joinGroups = null, int[] blockers = null)
+            int[] joinGroups = null, int[] blockers = null, PlacementKind blockedSnap = PlacementKind.None)
         {
+            if ((kind == PlacementKind.Blocked) != (blockedSnap == PlacementKind.Correct || blockedSnap == PlacementKind.Join))
+                throw new ArgumentException($"A {kind} preview with blocked snap {blockedSnap}.");
             Kind = kind;
             Wall = wall;
             Rotation = rotation;
             Offset = offset;
             JoinGroups = joinGroups ?? Array.Empty<int>();
             Blockers = blockers ?? Array.Empty<int>();
+            BlockedSnap = blockedSnap;
         }
 
         public bool CanPlace => Kind == PlacementKind.Misplaced || Kind == PlacementKind.Join ||
@@ -123,9 +131,11 @@ namespace StickerGame.Core
             _sectionPieceCount = new int[level.Sections.Length];
 
             var pieces = new List<Piece>();
+            var firstPiece = new int[walls.Length];
             for (int w = 0; w < walls.Length; w++)
             {
                 _cover[w] = new List<StuckCell>[areas[w].CellCount];
+                firstPiece[w] = pieces.Count;
                 pieces.AddRange(BuildPieces(level, w, pieces.Count));
             }
             _pieces = pieces.ToArray();
@@ -144,6 +154,10 @@ namespace StickerGame.Core
                 _groupOfPiece[piece.Id] = piece.Id;
             }
 
+            if (config.PreSolveWallCorners)
+                foreach (int corner in CornerPieces(firstPiece))
+                    if (_groups[corner].State != GroupState.Correct)
+                        StickCorrect(_groups[corner]);
             for (int s = 0; s < level.Sections.Length; s++)
                 foreach (int anchor in ChooseAnchors(s, levelRng))
                     StickCorrect(_groups[anchor]);
@@ -201,20 +215,43 @@ namespace StickerGame.Core
             }
         }
 
+        /// <summary>The pieces in the four corners of each wall's band (ids; a piece in two corners is listed twice).</summary>
+        IEnumerable<int> CornerPieces(int[] firstPiece)
+        {
+            for (int w = 0; w < _walls.Length; w++)
+            {
+                WallSpec wall = _walls[w];
+                foreach (Int2 corner in new[]
+                         {
+                             new Int2(0, 0), new Int2(wall.Width - 1, 0), new Int2(0, wall.Height - 1),
+                             new Int2(wall.Width - 1, wall.Height - 1)
+                         })
+                {
+                    int owner = wall.OwnerAt(corner.X, corner.Y);
+                    if (owner < 0)
+                        throw new InvalidOperationException($"{wall.Name}: no piece in its band's corner {corner}.");
+                    yield return firstPiece[w] + owner;
+                }
+            }
+        }
+
         /// <summary>
         /// About AnchorPermille of the section's pieces (at least one), never on an edge, spread by farthest-point
-        /// sampling along the strip.
+        /// sampling along the strip, also away from the section's pieces already placed (the walls' corners).
         /// </summary>
         List<int> ChooseAnchors(int section, Pcg32 rng)
         {
             var candidates = new List<Piece>();
+            var placed = new List<Int2>(); // strip centroids of the section's correct pieces and the chosen anchors
             int total = 0;
             foreach (Piece piece in _pieces)
             {
                 if (piece.Section != section)
                     continue;
                 total++;
-                if (!piece.IsEdge)
+                if (_groups[piece.Id].State == GroupState.Correct)
+                    placed.Add(StripCentroid(piece));
+                else if (!piece.IsEdge)
                     candidates.Add(piece);
             }
             int count = Math.Max(1, (total * _config.AnchorPermille + 500) / 1000);
@@ -222,16 +259,23 @@ namespace StickerGame.Core
                 throw new InvalidOperationException(
                     $"{_level.Sections[section].Name}: only {candidates.Count} inner pieces for {count} anchors.");
 
-            var chosen = new List<int> { candidates[rng.Range(0, candidates.Count)].Id };
+            var chosen = new List<int>();
+            if (placed.Count == 0)
+            {
+                Piece first = candidates[rng.Range(0, candidates.Count)];
+                chosen.Add(first.Id);
+                placed.Add(StripCentroid(first));
+            }
             while (chosen.Count < count)
             {
                 Piece best = null;
                 long bestDistance = -1;
                 foreach (Piece candidate in candidates)
                 {
+                    Int2 at = StripCentroid(candidate);
                     long nearest = long.MaxValue;
-                    foreach (int id in chosen)
-                        nearest = Math.Min(nearest, StripCentroid(candidate).DistanceSquared(StripCentroid(_pieces[id])));
+                    foreach (Int2 point in placed)
+                        nearest = Math.Min(nearest, at.DistanceSquared(point));
                     if (nearest > bestDistance)
                     {
                         bestDistance = nearest;
@@ -239,6 +283,7 @@ namespace StickerGame.Core
                     }
                 }
                 chosen.Add(best.Id);
+                placed.Add(StripCentroid(best));
             }
             return chosen;
         }
@@ -464,7 +509,8 @@ namespace StickerGame.Core
             {
                 return Fits(held, wall, 0, Int2.Zero) == Fit.Ok
                     ? new PlacementPreview(PlacementKind.Correct, wall, 0, Int2.Zero)
-                    : new PlacementPreview(PlacementKind.Blocked, wall, 0, Int2.Zero, blockers: Blockers(held, wall, 0, Int2.Zero));
+                    : new PlacementPreview(PlacementKind.Blocked, wall, 0, Int2.Zero, blockers: Blockers(held, wall, 0, Int2.Zero),
+                        blockedSnap: PlacementKind.Correct);
             }
 
             // Next to a misplaced group it belongs with.
@@ -494,8 +540,8 @@ namespace StickerGame.Core
                 if (FitsSizeLimit(held, joins))
                     return Fits(held, wall, rotation, nearest.Offset) == Fit.Ok
                         ? new PlacementPreview(PlacementKind.Join, wall, rotation, nearest.Offset, joins.ToArray())
-                        : new PlacementPreview(PlacementKind.Blocked, wall, rotation, nearest.Offset,
-                            blockers: Blockers(held, wall, rotation, nearest.Offset));
+                        : new PlacementPreview(PlacementKind.Blocked, wall, rotation, nearest.Offset, joins.ToArray(),
+                            Blockers(held, wall, rotation, nearest.Offset), PlacementKind.Join);
             }
 
             // Exactly where aimed.

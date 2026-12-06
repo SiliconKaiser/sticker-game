@@ -52,21 +52,12 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
 
 ### Placing and joining
 
-- **Rotate hint:** players don't know they can or should rotate a piece. Show "Press Q to rotate" (the bound key)
-  after picking one up.
-- **Blocked joins:** when a snap is blocked, highlight its shared border with the matching piece(s) anyway, and show
-  the blocking stickers red instead of amber.
 - **Clear a blocked spot automatically:** placing into it moves the blocking misplaced stickers into the hand stack
   (onto the floor when the hand is full). Undecided: what to do when correctly placed pieces block too, since they
   can't move.
-- **Corners snap without anchors:** let a correct piece snap into a wall's corner with no solved neighbor.
-- **Pre-solved corners:** place the pieces in each wall's corners at the start (16 in the current room). Also shows
-  the mural's size.
 
 ### Room
 
-- **The props in the corners just get in the way.**
-- **The table doesn't stand out** from the background, so it's easy to walk into.
 - **Curved room corners**, so the mural reads as one continuous picture instead of ending at each wall's edge.
 - **The dado rail blocks placing pieces** where it sits. Maybe acceptable.
 

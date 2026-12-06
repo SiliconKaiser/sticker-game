@@ -112,7 +112,7 @@ namespace StickerGame.Tests
         [Test]
         public void AnchorsAreInnerPiecesAndStartCorrect()
         {
-            Session session = TestLevels.Room();
+            Session session = TestLevels.Room(new GameConfig { PreSolveWallCorners = false });
             for (int s = 0; s < session.Sections.Count; s++)
             {
                 int total = session.SectionPieceCount(s);
@@ -124,6 +124,43 @@ namespace StickerGame.Tests
                 foreach (Group anchor in anchors)
                     Assert.IsFalse(session.Pieces[anchor.Pieces[0]].IsEdge);
             }
+        }
+
+        [Test]
+        public void EachWallsCornersStartCorrectBesidesTheAnchors()
+        {
+            Session session = TestLevels.Room();
+            var corners = new HashSet<int>();
+            for (int w = 0; w < session.Walls.Count; w++)
+            {
+                WallSpec wall = session.Walls[w];
+                foreach ((int x, int y) in new[] { (0, 0), (wall.Width - 1, 0), (0, wall.Height - 1), (wall.Width - 1, wall.Height - 1) })
+                    corners.Add(session.Pieces.First(p => p.HomeWall == w && p.IndexInWall == wall.OwnerAt(x, y)).Id);
+            }
+            Assert.AreEqual(8, corners.Count, "two walls, four corner pieces each");
+            foreach (int id in corners)
+            {
+                Assert.AreEqual(GroupState.Correct, session.GroupOfPiece(id).State);
+                Assert.IsTrue(session.Pieces[id].IsEdge);
+            }
+
+            // The anchors come on top: still about 5% of each section, all inner pieces.
+            for (int s = 0; s < session.Sections.Count; s++)
+            {
+                int expected = System.Math.Max(1, (session.SectionPieceCount(s) * 50 + 500) / 1000);
+                var correct = session.Pieces.Where(p => p.Section == s && session.GroupOfPiece(p.Id).State == GroupState.Correct).ToList();
+                Assert.AreEqual(expected, correct.Count(p => !corners.Contains(p.Id)), session.Sections[s].Name);
+                Assert.IsTrue(correct.All(p => corners.Contains(p.Id) || !p.IsEdge));
+                Assert.AreEqual(correct.Count, session.CorrectCount(s));
+            }
+
+            // A piece next to a corner snaps into its own spot (it touches the finished part).
+            int cornerId = corners.First();
+            Piece neighbor = session.Pieces[session.Pieces[cornerId].Neighbors
+                .First(n => session.GroupOfPiece(n).State == GroupState.Loose)];
+            TestLevels.Hold(session, neighbor, rotation: 0);
+            Assert.AreEqual(PlacementKind.Correct,
+                session.PreviewPlacement(neighbor.HomeWall, session.CenterMm(neighbor.Centroid), 1000).Kind);
         }
 
         [Test]
@@ -357,6 +394,7 @@ namespace StickerGame.Tests
             TestLevels.Hold(session, target, rotation: 0);
             PlacementPreview blocked = session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000);
             Assert.AreEqual(PlacementKind.Blocked, blocked.Kind);
+            Assert.AreEqual(PlacementKind.Correct, blocked.BlockedSnap, "it says it's the piece's own spot");
             CollectionAssert.AreEqual(new[] { session.GroupOfPiece(blocker.Id).Id }, blocked.Blockers, "it says what's in the way");
             Assert.IsFalse(session.Place(0, session.CenterMm(target.Centroid), 1000));
 
@@ -492,6 +530,8 @@ namespace StickerGame.Tests
             Assert.AreEqual(PlacementKind.Blocked, preview.Kind, "the spot shows even though it's taken");
             Assert.AreEqual(pair.Offset, preview.Offset, "the ghost snaps to the spot next to a");
             CollectionAssert.AreEqual(new[] { blocker.Id }, preview.Blockers);
+            Assert.AreEqual(PlacementKind.Join, preview.BlockedSnap);
+            CollectionAssert.AreEqual(new[] { pair.Id }, preview.JoinGroups, "it says which pieces it would join");
             Assert.IsFalse(session.Place(0, aim, 1000));
 
             // Peeling the blocker off lets it join.
