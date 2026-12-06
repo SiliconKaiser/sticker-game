@@ -127,7 +127,7 @@ too big).
 ### HUD
 
 - A **title screen** first: the room fades in from black while the view drifts round to the start view, and the title
-  **Quiet Restoration** and the tagline "A room to put back together, piece by piece." fade in (Italianno, the game's
+  **Quiet Restoration** with its underline fades in (Italianno, the game's
   title font). After about 4.5 s a **Play** button shows in the bottom-right corner (click, Enter / Space, A or Start)
   and the screen waits for it. Any input before then skips to that point. The pause menu only appears once playing.
 

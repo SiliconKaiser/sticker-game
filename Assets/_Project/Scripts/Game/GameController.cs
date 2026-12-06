@@ -17,7 +17,6 @@ namespace StickerGame.Game
     {
         /// <summary>The game's name, as the intro and the menu show it.</summary>
         public const string Title = "Quiet Restoration";
-        const string Tagline = "A room to put back together, piece by piece.";
         /// <summary>Fixed, so the mural is cut the same way every session; the scatter changes each time.</summary>
         const ulong LevelSeed = 20261201;
         const float InspectDegreesPerPixel = 0.3f;
@@ -116,7 +115,7 @@ namespace StickerGame.Game
         /// <summary>Seconds into the intro; negative when it isn't showing.</summary>
         float _introTime = -1f;
         float _introYaw, _introPitch;
-        GUIStyle _introTitle, _introTagline, _introPlay;
+        GUIStyle _introTitle, _introPlay;
         float _handFlashUntil;
         bool _showDebug;
         float _fpsWindow, _fps, _worstFrameMs, _worstInWindow;
@@ -457,7 +456,7 @@ namespace StickerGame.Game
 
         /// <summary>
         /// The title screen before play: the room fades in from black while the view drifts slowly round to the start
-        /// view, the title (in Italianno) and tagline fade in, then a Play button shows in the bottom-right corner and
+        /// view, the title (in Italianno) fades in, then a Play button shows in the bottom-right corner and
         /// everything stays until it's pressed. Any key, click or button before then skips straight to that.
         /// </summary>
         void StartIntro()
@@ -521,7 +520,6 @@ namespace StickerGame.Game
                     wordWrap = false, clipping = TextClipping.Overflow
                 };
                 _introTitle.normal.textColor = Color.white;
-                _introTagline = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(44f * scale) };
                 _introPlay = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(72f * scale) };
             }
             // Black lifts over the first two seconds; then the room dims a little behind the title, and stays so.
@@ -532,7 +530,6 @@ namespace StickerGame.Game
 
             float title = IntroRamp(1.0f, 2.8f);
             float line = IntroRamp(2.0f, 3.6f);
-            float tagline = IntroRamp(2.8f, 4.2f);
             float middle = Screen.height * 0.42f;
             var titleRect = new Rect(0, middle - 80f * scale, Screen.width, 140f * scale);
             ShadowedIntro(titleRect, Title, _introTitle, new Color(1f, 0.97f, 0.9f, title), scale);
@@ -540,8 +537,6 @@ namespace StickerGame.Game
             GUI.color = new Color(1f, 0.85f, 0.55f, 0.8f * line);
             GUI.DrawTexture(new Rect((Screen.width - lineWidth) / 2f, middle + 52f * scale, lineWidth, Mathf.Max(1f, 1.5f * scale)),
                 Texture2D.whiteTexture);
-            ShadowedIntro(new Rect(0, middle + 62f * scale, Screen.width, 50f * scale), Tagline, _introTagline,
-                new Color(1f, 1f, 1f, 0.85f * tagline), scale);
 
             float play = IntroRamp(PlayAppearsAt, PlayAppearsAt + 1f);
             if (play <= 0f)
