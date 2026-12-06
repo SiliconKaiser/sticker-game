@@ -217,3 +217,4 @@ Goal: prove the core loop and get real numbers for pacing.
 - **Hidden pieces**: under the bed, in drawers, face down. More interaction with the world.
 - Contour-following cuts and more diverse sticker properties.
 - **Hold slots as an upgrade**: the player starts with no hold slots (one piece in hand at a time) and earns more.
+- **Section hint as an upgrade**: shows which mural section a piece belongs to.
