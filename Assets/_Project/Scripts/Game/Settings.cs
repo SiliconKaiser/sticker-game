@@ -14,7 +14,7 @@ namespace StickerGame.Game
         /// <summary>The camera's vertical field of view, in degrees.</summary>
         public float FieldOfView = 70f;
         /// <summary>0 (silent) to 1 (full).</summary>
-        public float MusicVolume = 0.7f;
+        public float MusicVolume = 0.6f;
         public float EffectsVolume = 0.8f;
         /// <summary>Multiplies how far the view turns per pixel of mouse movement.</summary>
         public float MouseSensitivity = 1f;

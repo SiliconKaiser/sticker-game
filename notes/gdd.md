@@ -154,7 +154,7 @@ too big).
   panel keeps one size whichever tab shows.
 - **Settings** (saved between sessions; applied as they change):
   - Graphics: **field of view**, 50–100° (vertical), default 70°.
-  - Audio: **music** and **sound effects** volume, default 70% and 80% (through the audio mixer, notes/audio.md).
+  - Audio: **music** and **sound effects** volume, default 60% and 80% (through the audio mixer, notes/audio.md).
   - Controls: **mouse sensitivity** and **controller sensitivity** (0.25–3×, default 1×), invert Y for each, and one
     list of the bindings with a column for each (as in the table above).
 - A **debug overlay** (backtick; development builds and the Editor only, not release builds) shows frame rate, build, seeds, piece states, the player's position, and what the aim

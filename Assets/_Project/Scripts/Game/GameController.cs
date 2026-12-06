@@ -968,7 +968,7 @@ namespace StickerGame.Game
             if (group < 0)
                 return;
             LayOnPile(group, point.x, point.z, point.y, _player.Yaw);
-            _sfx.Play("land", 0.6f);
+            _sfx.Play("land", 0.25f);
         }
 
         /// <summary>A click that needs a free hand: a soft "no" and the held stack flashes.</summary>
@@ -1012,11 +1012,10 @@ namespace StickerGame.Game
                         break;
                     case GameEventKind.PlacedMisplaced:
                         _views.PoseOnWall(e.Group);
-                        Sound("correct", 0.7f);
+                        Sound("stick", 0.9f);
                         break;
                     case GameEventKind.Joined:
                         Sound("correct", 0.7f);
-                        Sound("join", 0.6f);
                         _views.Merge(e.Group, e.Merged);
                         foreach (PieceView piece in _views.Get(e.Group).Pieces)
                             _glow.Add(piece.Material, 0f, 0.4f, 0.35f);

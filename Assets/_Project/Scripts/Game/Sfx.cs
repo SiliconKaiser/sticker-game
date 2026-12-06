@@ -53,7 +53,7 @@ namespace StickerGame.Game
         /// <summary>Plays a sound in the player's head (not placed in the room).</summary>
         /// <param name="pitchJitter">How far the pitch may stray either way: game sounds vary a little so repeats sound
         /// natural; the menu passes 0.</param>
-        public void Play(string name, float volume = 1f, float pitchJitter = 0.07f) =>
+        public void Play(string name, float volume = 1f, float pitchJitter = 0.042f) =>
             PlayPitched(name, volume, 1f + UnityEngine.Random.Range(-pitchJitter, pitchJitter));
 
         /// <summary>Plays a sound in the player's head at an exact pitch (1 = as recorded).</summary>
