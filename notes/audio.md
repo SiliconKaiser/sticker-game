@@ -13,8 +13,7 @@ in Unity's Audio Mixer window if needed, keeping the group and parameter names.
 Copied from the Imphenzia *Universal Sound FX* library (`~/game-dev/resources/imphenzia-universal-sound-fx`) into
 `Assets/_Project/Resources/Audio/`, renamed by what they're for. `Sfx` plays them; numbered names (`pickup-1`,
 `pickup-2`) are variants picked at random. Game sounds are nudged up to ±4.2% in pitch so repeats sound natural (menu
-sounds aren't). **correct** instead rises through a section: the first piece the player puts in its spot plays at
-0.85×, the section's last at 1.4×, the ones between in even steps (`GameController.CorrectPitch`). `SoundImport` (an
+sounds aren't). `SoundImport` (an
 `AssetPostprocessor` for `Resources/Audio/`) makes them **decompress on load and preload** with the game: loading a
 sound on its first play made the game hitch then.
 
@@ -23,7 +22,7 @@ sound on its first play made the game hitch then.
 | pickup | picking a sticker up | CARDS/CARDS_Deal_01_RR1 |
 | peel | peeling a misplaced sticker off | FOLEY/GAFFER_TAPE/FOLEY_Gaffer_Tape_Remove |
 | stick | sticking a piece onto the wall where it joins nothing and isn't its spot | THUDS_THUMPS/THUD_Subtle_Tap |
-| correct | sticking a piece into its own spot (pitch-rising) or joining neighbours elsewhere | Fabian's own (correct-placement.wav) |
+| correct | sticking a piece into its own spot or joining neighbours elsewhere | Fabian's own (correct-placement.wav) |
 | section | a section finished | Fabian's own (section-complete.wav) |
 | complete | the whole room finished | Fabian's own (mural-complete.wav) |
 | snap | the crosshair turns green (a snap is found) | USER_INTERFACES/Clicks_Taps/UI_Click_Organic |

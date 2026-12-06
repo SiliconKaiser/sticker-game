@@ -48,11 +48,6 @@ namespace StickerGame.Game
         static readonly Quaternion StackBelowRotation = Quaternion.Euler(52f, -12f, 0f);
         /// <summary>Inspecting: how big the item shows (its reach from its centre, in half screen heights) and how far back.</summary>
         const float InspectRadius = 0.62f, InspectDepth = 0.8f;
-        /// <summary>
-        /// "Correctly placed" rises in pitch through a section: its first piece placed by the player sounds at the first
-        /// pitch, its last at the last, the ones between in even steps.
-        /// </summary>
-        const float FirstCorrectPitch = 0.85f, LastCorrectPitch = 1.4f;
         /// <summary>After Resume, a click (or A) is ignored this long, and until it's let go: it was the click on Resume.</summary>
         const float ResumeClickGrace = 0.25f;
         /// <summary>A dropped item starts this far out along the view (closer if something's right in front).</summary>
@@ -117,9 +112,6 @@ namespace StickerGame.Game
         /// <summary>Finished sections' seamless pictures (taken down again by a reset).</summary>
         readonly List<SectionReveal> _reveals = new List<SectionReveal>();
         bool _resetRequested;
-        /// <summary>Per section: how many pieces were already in their spots at the start (the correct sound's scale starts after them).</summary>
-        int[] _correctAtStart;
-        int[] _sectionSizes;
         float _resumedAt = float.NegativeInfinity;
         bool _resumeClickHeld;
         ulong _scatterSeed;
@@ -225,27 +217,6 @@ namespace StickerGame.Game
             GUI.DrawTexture(new Rect(at.x - size / 2f, at.y - size / 2f, size, size), _pointerTexture);
         }
 
-        void CountStartingCorrect()
-        {
-            int sections = _session.Sections.Count;
-            _correctAtStart = new int[sections];
-            _sectionSizes = new int[sections];
-            for (int s = 0; s < sections; s++)
-            {
-                _correctAtStart[s] = _session.CorrectCount(s);
-                _sectionSizes[s] = _session.Pieces.Count(p => p.Section == s);
-            }
-        }
-
-        /// <summary>The correct sound's pitch for the section's latest correct piece.</summary>
-        float CorrectPitch(int section)
-        {
-            int placed = _session.CorrectCount(section) - _correctAtStart[section];
-            int toPlace = _sectionSizes[section] - _correctAtStart[section];
-            float t = toPlace <= 1 ? 1f : Mathf.Clamp01((placed - 1f) / (toPlace - 1f));
-            return Mathf.Lerp(FirstCorrectPitch, LastCorrectPitch, t);
-        }
-
         void OnLanded(Vector3 point, float speed) => _sfx.PlayAt("land", point, Mathf.Clamp01(speed / 3f));
 
         // ------------------------------------------------------------------ build
@@ -297,7 +268,6 @@ namespace StickerGame.Game
             StartCoroutine(WarmUpShaders());
             SettleWatcher.Landed += OnLanded;
             _session.DrainEvents();
-            CountStartingCorrect();
             Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; loaded in {loaded - started:F2} s, " +
                       $"art and views in {Time.realtimeSinceStartup - loaded:F2} s; scatter seed {scatterSeed}.");
         }
@@ -755,7 +725,6 @@ namespace StickerGame.Game
                 _views.PoseOnWall(group.Id);
             Scatter();
             _session.DrainEvents();
-            CountStartingCorrect();
             _preview = new PlacementPreview(PlacementKind.None);
             _target = new Target { Kind = TargetKind.None, Group = -1 };
             _inspecting = false;
@@ -1021,8 +990,7 @@ namespace StickerGame.Game
                             _glow.Add(piece.Material, 0f, 0.4f, 0.35f);
                         break;
                     case GameEventKind.PlacedCorrect:
-                        if (!_scripted)
-                            _sfx.PlayPitched("correct", 0.7f, CorrectPitch(_session.Pieces[_session.GetGroup(e.Group).Pieces[0]].Section));
+                        Sound("correct", 0.7f);
                         _views.PoseOnWall(e.Group);
                         foreach (PieceView piece in _views.Get(e.Group).Pieces)
                             _glow.Add(piece.Material, 0f, 0.6f, 0.9f);

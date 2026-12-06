@@ -216,3 +216,4 @@ Goal: prove the core loop and get real numbers for pacing.
 - **Selective outline hints** on the blank wall (e.g. outlines of some target spots).
 - **Hidden pieces**: under the bed, in drawers, face down. More interaction with the world.
 - Contour-following cuts and more diverse sticker properties.
+- **Hold slots as an upgrade**: the player starts with no hold slots (one piece in hand at a time) and earns more.
