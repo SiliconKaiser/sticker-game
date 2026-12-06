@@ -60,7 +60,7 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
   (onto the floor when the hand is full). Undecided: what to do when correctly placed pieces block too, since they
   can't move.
 - **Corners snap without anchors:** let a correct piece snap into a wall's corner with no solved neighbor.
-- **Pre-solved corners:** place the pieces in each wall's corners at the start (12 in the current room). Also shows
+- **Pre-solved corners:** place the pieces in each wall's corners at the start (16 in the current room). Also shows
   the mural's size.
 
 ### Room
