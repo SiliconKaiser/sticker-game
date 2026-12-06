@@ -39,31 +39,16 @@ namespace StickerGame.Game
             return material;
         }
 
-        public static Material Sticker(Texture2D texture, StickerTexture finish)
+        /// <summary>Every sticker has the same finish: matte paper with a slight sheen.</summary>
+        public static Material Sticker(Texture2D texture)
         {
             var material = new Material(StickerShader);
             material.SetTexture("_BaseMap", texture);
-            switch (finish)
-            {
-                case StickerTexture.Matte:
-                    material.SetFloat("_Smoothness", 0.1f);
-                    break;
-                case StickerTexture.Glossy:
-                    // Smooth enough for a soft sheen, not so smooth that the lights show as sharp spots.
-                    material.SetFloat("_Smoothness", 0.62f);
-                    material.SetFloat("_Gloss", 0.75f);
-                    break;
-                case StickerTexture.Holographic:
-                    material.SetFloat("_Smoothness", 0.75f);
-                    material.SetFloat("_Metallic", 0.25f);
-                    material.SetFloat("_Gloss", 0.6f);
-                    material.SetFloat("_Holo", 1f);
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(finish), finish, null);
-            }
+            material.SetFloat("_Smoothness", StickerSmoothness);
             return material;
         }
+
+        const float StickerSmoothness = 0.3f;
 
         /// <summary>A soft dark silhouette of a sticker's texture, for its shadow on the wall.</summary>
         public static Material Shadow(Texture2D texture)

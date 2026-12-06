@@ -66,7 +66,7 @@ namespace StickerGame.Game
                     inSection[piece.IndexInWall] = true;
 
                 Texture2D texture = OverlayTexture(murals[w], inSection, x0, y0, x1, y1, session.Sections[section].Name);
-                Material material = Materials.Sticker(texture, session.Sections[section].Texture);
+                Material material = Materials.Sticker(texture);
                 var size = new Vector2(x1 - x0, y1 - y0);
                 Vector2 centreUv = (new Vector2(centre.x - stripStart[w], centre.y) - new Vector2(x0, y0)) / size;
                 material.SetVector("_RevealCenter", new Vector4(centreUv.x, centreUv.y, size.x * cell, size.y * cell));

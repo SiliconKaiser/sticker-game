@@ -1,12 +1,11 @@
 // Stickers and the room. Lit by URP's PBR lighting, with:
 // - alpha cutout (piece shapes), a plain backing color on the back face,
-// - a fake room reflection for glossy stickers (no reflection probes needed),
-// - a view-dependent rainbow for holographic stickers, and a glow for effects,
+// - a glow for effects,
 // - a reveal: only the part within _Reveal metres of a centre is drawn (ragged by noise), with a golden, glinting
 //   front; used when a finished section appears seamless,
 // - a highlight: the front tinted toward _Highlight.rgb by _Highlight.a (e.g. red for a sticker in the way),
-// - a held mode (_Held = 1): lit by a fixed light in view space instead of the room's lights, with the reflection and
-//   foil worked out in view space too, so walking round the room doesn't change a held sticker; tilting it does.
+// - a held mode (_Held = 1): lit by a fixed light in view space instead of the room's lights, with the lighting
+//   worked out in view space too, so walking round the room doesn't change a held sticker; tilting it does.
 Shader "StickerGame/Sticker"
 {
     Properties
@@ -14,9 +13,6 @@ Shader "StickerGame/Sticker"
         _BaseMap ("Base", 2D) = "white" {}
         _BaseColor ("Color", Color) = (1, 1, 1, 1)
         _Smoothness ("Smoothness", Range(0, 1)) = 0.2
-        _Metallic ("Metallic", Range(0, 1)) = 0
-        _Gloss ("Gloss coat", Range(0, 1)) = 0
-        _Holo ("Holographic", Range(0, 1)) = 0
         _Glow ("Glow", Range(0, 2)) = 0
         _Highlight ("Highlight (rgb, strength in a)", Color) = (1, 0.2, 0.15, 0)
         _Cutoff ("Alpha cutoff", Range(0, 1)) = 0.5
@@ -42,9 +38,6 @@ Shader "StickerGame/Sticker"
             half4 _BaseColor;
             half4 _BackColor;
             half _Smoothness;
-            half _Metallic;
-            half _Gloss;
-            half _Holo;
             half _Glow;
             half4 _Highlight;
             half _Cutoff;
@@ -116,11 +109,6 @@ Shader "StickerGame/Sticker"
                 return output;
             }
 
-            half3 Rainbow(half hue)
-            {
-                return saturate(abs(frac(hue + half3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0);
-            }
-
             half4 Frag(Varyings input, bool frontFace : SV_IsFrontFace) : SV_Target
             {
                 half4 texel = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _BaseColor;
@@ -136,19 +124,10 @@ Shader "StickerGame/Sticker"
                 bool held = _Held > 0.5;
                 // Held: the same maths in view space (x right, y up), so only the sticker's pose relative to the eye counts.
                 float3 n = held ? TransformWorldToViewDir(normal, true) : normal;
-                float3 p = held ? TransformWorldToView(input.positionWS) : input.positionWS;
                 float3 v = held ? float3(0, 0, 1) : view; // the held camera is orthographic: it looks straight along -z
-                half facing = saturate(dot(n, v));
 
-                half holo = frontFace ? _Holo : 0;
-                half gloss = frontFace ? _Gloss : 0;
                 half3 albedo = frontFace ? texel.rgb : _BackColor.rgb;
                 albedo = lerp(albedo, _Highlight.rgb, _Highlight.a);
-
-                // Holographic foil: hue shifts with the viewing angle and across the surface.
-                half3 rainbow = Rainbow(facing * 2.2 + dot(p, float3(0.9, 0.7, 1.1)));
-                half sheen = holo * (0.15 + 0.85 * pow(1.0 - facing, 1.5));
-                albedo = lerp(albedo, albedo * (0.6 + 0.6 * rainbow), sheen * 0.5);
 
                 InputData lighting = (InputData)0;
                 lighting.positionWS = input.positionWS;
@@ -159,21 +138,14 @@ Shader "StickerGame/Sticker"
                 lighting.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
                 lighting.shadowMask = half4(1, 1, 1, 1);
 
-                // A fake room to reflect: warm floor below, bright ceiling above.
-                float3 reflected = reflect(-v, n);
-                half3 room = lerp(half3(0.32, 0.24, 0.17), half3(1.0, 0.97, 0.92), saturate(reflected.y * 0.6 + 0.5));
-                half fresnel = 0.05 + 0.95 * pow(1.0 - facing, 5.0);
-
                 SurfaceData surface = (SurfaceData)0;
                 surface.albedo = albedo;
-                surface.metallic = frontFace ? _Metallic : 0;
+                surface.metallic = 0;
                 surface.smoothness = frontFace ? _Smoothness : 0.15;
                 surface.occlusion = 1;
                 surface.alpha = 1;
                 surface.normalTS = half3(0, 0, 1);
-                surface.emission = room * fresnel * gloss * 0.35
-                                   + rainbow * sheen * 0.22
-                                   + (albedo * 0.85 + 0.15) * _Glow
+                surface.emission = (albedo * 0.85 + 0.15) * _Glow
                                    + half3(1.0, 0.8, 0.35) * (front * front * 2.5)
                                    + glint * 2.5
                                    + _Highlight.rgb * (_Highlight.a * 0.6);

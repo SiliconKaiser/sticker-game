@@ -637,10 +637,10 @@ namespace StickerGame.Tests
                 },
                 new[]
                 {
-                    new Section("Left", StickerTexture.Matte, 0),
-                    new Section("Centre left", StickerTexture.Glossy, 25),
-                    new Section("Centre right", StickerTexture.Holographic, 45),
-                    new Section("Right", StickerTexture.Matte, 80)
+                    new Section("Left", 0),
+                    new Section("Centre left", 25),
+                    new Section("Centre right", 45),
+                    new Section("Right", 80)
                 });
             var areas = new[]
             {

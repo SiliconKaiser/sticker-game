@@ -3,28 +3,19 @@ using System.Collections.Generic;
 
 namespace StickerGame.Core
 {
-    public enum StickerTexture
-    {
-        Matte,
-        Glossy,
-        Holographic
-    }
-
     /// <summary>
-    /// A stretch of the mural strip with its own theme and sticker finish. A piece belongs to the section its centroid
+    /// A stretch of the mural strip with its own theme. A piece belongs to the section its centroid
     /// lies in, so section borders follow the pieces' outlines. A section can run around a corner.
     /// </summary>
     public sealed class Section
     {
         public readonly string Name;
-        public readonly StickerTexture Texture;
         /// <summary>The first strip column (cells from the strip's left end) of the section.</summary>
         public readonly int Start;
 
-        public Section(string name, StickerTexture texture, int start)
+        public Section(string name, int start)
         {
             Name = name;
-            Texture = texture;
             Start = start;
         }
     }
@@ -247,16 +238,16 @@ namespace StickerGame.Core
                 },
                 new[]
                 {
-                    new Section("Octopus cave", StickerTexture.Glossy, 0),
-                    new Section("Yellow submarine", StickerTexture.Glossy, 85),
-                    new Section("Sunny beach", StickerTexture.Matte, 170),
-                    new Section("Fishing harbour", StickerTexture.Glossy, 262),
-                    new Section("Jungle river", StickerTexture.Matte, 395),
-                    new Section("Gorilla grove", StickerTexture.Matte, 507),
-                    new Section("Desert market", StickerTexture.Matte, 605),
-                    new Section("Desert fort", StickerTexture.Holographic, 705),
-                    new Section("Snow village", StickerTexture.Glossy, 817),
-                    new Section("Northern lights", StickerTexture.Holographic, 920)
+                    new Section("Octopus cave", 0),
+                    new Section("Yellow submarine", 85),
+                    new Section("Sunny beach", 170),
+                    new Section("Fishing harbour", 262),
+                    new Section("Jungle river", 395),
+                    new Section("Gorilla grove", 507),
+                    new Section("Desert market", 605),
+                    new Section("Desert fort", 705),
+                    new Section("Snow village", 817),
+                    new Section("Northern lights", 920)
                 });
         }
     }

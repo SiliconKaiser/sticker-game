@@ -23,7 +23,6 @@ No failure, no timer, no score, no pressure.
   square). A square cut is acceptable only if its art breaks the symmetry. Square pieces aren't expected anyway.
 - **Properties** that help the player group pieces:
   - color (pieces of one part of the mural share a color or color set)
-  - texture: **matte, glossy, holographic**
   - art style (cartoon styles, styles of famous painters, ...)
   - theme (abstract, places on earth, animals, ...)
 - Properties belong to regions of the mural, not to rooms. No compartmentalizing to teach properties.
@@ -188,13 +187,12 @@ Goal: prove the core loop and get real numbers for pacing.
   from the free wall around it.
 - About **400 pieces** in total, cut as above, ~5% anchors.
 - Pieces scattered on the **floor and surfaces** (bed, bench, table) only.
-- Textures: one per wall (matte, glossy, holographic), with lighting good enough to read them.
+- One finish for every sticker: matte paper with a slight sheen.
 - Full verb set and controls above, group snapping, red blocked hint, misplaced stickers clearly
   unstuck (tip peeling up to 4 cm off the wall, soft shadow on the wall), correct ones flat.
 - **Sections:** the strip is split into 10 horizontal sections along its scenes (Octopus cave … Northern lights,
   `Levels.MuralRoom`), ~40 pieces each; a piece belongs to the section its centre is in, so section borders follow
-  piece outlines, and a section may run around a corner. Each section has its own sticker finish (matte, glossy,
-  holographic) and ~5% anchors. While a section is being worked on its seams show
+  piece outlines, and a section may run around a corner. Each section has ~5% anchors. While a section is being worked on its seams show
   (a thin gap with a darker cut edge, so placed pieces still read as pieces); when its last piece goes in, a
   golden front sweeps out from its middle with sparkles and leaves one seamless picture.
 - **No saving**; every session is a fresh scatter.

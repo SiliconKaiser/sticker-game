@@ -287,7 +287,7 @@ namespace StickerGame.Game
             Material[] materials =
             {
                 Materials.Ghost(texture), glow, Materials.Sparkle(texture), Materials.Shadow(texture),
-                Materials.Sticker(texture, StickerTexture.Glossy), Materials.Sticker(texture, StickerTexture.Glossy)
+                Materials.Sticker(texture)
             };
             Mesh quad = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
             for (int i = 0; i < materials.Length; i++)

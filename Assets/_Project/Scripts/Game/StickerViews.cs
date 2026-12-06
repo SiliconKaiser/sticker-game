@@ -145,7 +145,7 @@ namespace StickerGame.Game
             view.Filter = go.AddComponent<MeshFilter>();
             view.Filter.sharedMesh = art.Flat;
             view.Renderer = go.AddComponent<MeshRenderer>();
-            view.Material = Materials.Sticker(art.Texture, _session.Sections[piece.Section].Texture);
+            view.Material = Materials.Sticker(art.Texture);
             view.Renderer.sharedMaterial = view.Material;
             view.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             view.Collider = go.AddComponent<BoxCollider>();
