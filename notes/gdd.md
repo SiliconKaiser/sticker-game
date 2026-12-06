@@ -128,7 +128,8 @@ too big).
 
 - A **title screen** first: the room fades in from black while the view drifts round to the start view, and the title
   **Quiet Restoration** with its underline fades in (Italianno, the game's
-  title font). After about 4.5 s a **Play** button shows in the bottom-right corner (click, Enter / Space, A or Start)
+  title font). After about 4.5 s a **Play** button shows in the bottom-right corner, on a soft shadow fading out of
+  the corner, with a faint warm glow and underline that breathe slowly (click, Enter / Space, A or Start)
   and the screen waits for it. Any input before then skips to that point. The pause menu only appears once playing.
 
 - The **crosshair** says what a click would do, without text: a dot (nothing, including out of reach), a breathing

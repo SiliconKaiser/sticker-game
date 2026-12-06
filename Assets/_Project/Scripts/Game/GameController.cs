@@ -547,8 +547,18 @@ namespace StickerGame.Game
             float margin = 48f * scale;
             var playRect = new Rect(Screen.width - margin - 200f * scale, Screen.height - margin - 90f * scale, 200f * scale, 90f * scale);
             bool hover = !_scripted && playRect.Contains(Event.current.mousePosition);
-            ShadowedIntro(playRect, "Play", _introPlay, new Color(1f, hover ? 1f : 0.93f, hover ? 1f : 0.82f, play), scale);
-            float underline = (hover ? 110f : 60f) * scale;
+            // A soft shadow pooled in the corner so the word reads over any part of the room, a faint warm glow behind
+            // it that breathes slowly, and an underline that breathes with it (and stretches on hover).
+            float breath = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.2f);
+            Vector2 centre = playRect.center;
+            GUI.color = new Color(0f, 0f, 0f, 0.8f * play);
+            GUI.DrawTexture(Centred(centre, 640f * scale, 380f * scale), SoftSpot);
+            GUI.DrawTexture(Centred(centre, 360f * scale, 200f * scale), SoftSpot);
+            GUI.color = new Color(1f, 0.78f, 0.42f, (hover ? 0.3f : 0.12f + 0.1f * breath) * play);
+            GUI.DrawTexture(Centred(centre, 280f * scale, 140f * scale), SoftSpot);
+            float bright = hover ? 1f : 0.88f + 0.12f * breath;
+            ShadowedIntro(playRect, "Play", _introPlay, new Color(bright, bright * 0.95f, bright * 0.86f, play), scale);
+            float underline = (hover ? 120f : 58f + 26f * breath) * scale;
             GUI.color = new Color(1f, 0.85f, 0.55f, 0.8f * play);
             GUI.DrawTexture(new Rect(playRect.center.x - underline / 2f, playRect.yMax - 14f * scale, underline, Mathf.Max(1f, 1.5f * scale)),
                 Texture2D.whiteTexture);
@@ -557,6 +567,34 @@ namespace StickerGame.Game
             {
                 Event.current.Use();
                 BeginPlay(false);
+            }
+        }
+
+        static Rect Centred(Vector2 centre, float width, float height) =>
+            new Rect(centre.x - width / 2f, centre.y - height / 2f, width, height);
+
+        Texture2D _softSpot;
+
+        /// <summary>A round spot, solid in the middle and fading smoothly to nothing at the edge (tinted with GUI.color).</summary>
+        Texture2D SoftSpot
+        {
+            get
+            {
+                if (_softSpot != null)
+                    return _softSpot;
+                const int size = 128;
+                _softSpot = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+                var pixels = new Color32[size * size];
+                for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
+                    float t = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(255f * t * t * (3f - 2f * t)));
+                }
+                _softSpot.SetPixels32(pixels);
+                _softSpot.Apply();
+                return _softSpot;
             }
         }
 
@@ -987,7 +1025,7 @@ namespace StickerGame.Game
             EnsureStyles();
             if (!_ready)
             {
-                GUI.Label(new Rect(0, 0, Screen.width, Screen.height), "Cutting stickers...", _big);
+                GUI.Label(new Rect(0, 0, Screen.width, Screen.height), "Loading...", _big);
                 return;
             }
 
