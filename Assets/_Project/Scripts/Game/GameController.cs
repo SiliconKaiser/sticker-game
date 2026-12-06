@@ -103,8 +103,8 @@ namespace StickerGame.Game
         PlacementPreview _preview;
         ReticleKind _reticle = ReticleKind.Idle;
         float _reticleSince;
-        /// <summary>Groups flashing because they're in the way of the ghost's spot.</summary>
-        int[] _highlighted = Array.Empty<int>();
+        /// <summary>Pieces pulsing: in the way of the ghost's spot (red), or the ones a snap sits against (green).</summary>
+        readonly HashSet<int> _highlighted = new HashSet<int>();
         Sfx _sfx;
         Mixer _mixer;
         Settings _settings;
@@ -389,7 +389,7 @@ namespace StickerGame.Game
             if (!UpdatePlayState())
             {
                 _ghost.Hide();
-                HighlightBlockers(Array.Empty<int>());
+                HighlightSnap(new PlacementPreview(PlacementKind.None));
                 UpdateHand();
                 return;
             }
@@ -445,7 +445,7 @@ namespace StickerGame.Game
                 _ghost.Show(_preview, _session, _views, _room, _cell);
             else
                 _ghost.Hide();
-            HighlightBlockers(_preview.Kind == PlacementKind.Blocked ? _preview.Blockers : Array.Empty<int>());
+            HighlightSnap(_preview);
             ReticleKind reticle = ChooseReticle();
             if (reticle != _reticle)
             {
@@ -457,20 +457,35 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Makes the stickers in the way of the ghost's spot pulse red (like the ghost there), so the player sees what to
-        /// peel off; clears the ones no longer in the way.
+        /// For a snap, makes the stuck pieces it would sit against pulse green, so the player sees which pieces it belongs
+        /// with, and (when blocked) the stickers in the way pulse red (like the ghost there), so the player sees what to
+        /// peel off. Clears the pieces that no longer pulse.
         /// </summary>
-        void HighlightBlockers(int[] blockers)
+        void HighlightSnap(PlacementPreview preview)
         {
-            foreach (int id in _highlighted)
-                if (Array.IndexOf(blockers, id) < 0 && _session.GroupExists(id))
-                    _views.Highlight(id, Color.clear);
             // A slow, gentle pulse (about 0.8 per second, strength 0.3-0.48), noticeable without strobing.
-            var red = new Color(1f, 0.15f, 0.1f, 0.3f + 0.18f * (0.5f + 0.5f * Mathf.Sin(Time.time * 5f)));
-            foreach (int id in blockers)
-                _views.Highlight(id, red);
-            _highlighted = blockers;
+            float alpha = 0.3f + 0.18f * (0.5f + 0.5f * Mathf.Sin(Time.time * 5f));
+            var colors = new Dictionary<int, Color>();
+            if (preview.HasPose)
+            {
+                foreach (int pieceId in _session.SnapNeighbors(preview))
+                    colors[pieceId] = new Color(0.35f, 1f, 0.45f, alpha);
+                foreach (int groupId in preview.Blockers)
+                    foreach (int pieceId in _session.GetGroup(groupId).Pieces)
+                        colors[pieceId] = new Color(1f, 0.15f, 0.1f, alpha);
+            }
+            foreach (int pieceId in _highlighted)
+                if (!colors.ContainsKey(pieceId))
+                    _views.Piece(pieceId).Material.SetColor(HighlightId, Color.clear);
+            _highlighted.Clear();
+            foreach (KeyValuePair<int, Color> entry in colors)
+            {
+                _views.Piece(entry.Key).Material.SetColor(HighlightId, entry.Value);
+                _highlighted.Add(entry.Key);
+            }
         }
+
+        static readonly int HighlightId = Shader.PropertyToID("_Highlight");
 
         /// <summary>
         /// The pause menu and capturing the mouse. Escape or Start (or losing the mouse, e.g. to another window) opens
@@ -718,7 +733,7 @@ namespace StickerGame.Game
         /// </summary>
         void ResetRoom()
         {
-            HighlightBlockers(Array.Empty<int>());
+            HighlightSnap(new PlacementPreview(PlacementKind.None));
             _ghost.Hide();
             _ghost.Forget();
             foreach (SectionReveal reveal in _reveals)

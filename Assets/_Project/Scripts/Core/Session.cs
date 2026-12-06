@@ -577,6 +577,30 @@ namespace StickerGame.Core
         /// <summary>How far to move the span [lo, hi] to bring it inside [min, max] (its low end wins if it can't fit).</summary>
         static int ShiftInside(int lo, int hi, int min, int max) => lo < min ? min - lo : hi > max ? max - hi : 0;
 
+        /// <summary>
+        /// The pieces (sorted ids) a snap would put the selected item against: for its own spot (Correct, or Blocked
+        /// with BlockedSnap Correct), the correctly placed pieces next to it; for a join (Join, or a blocked one), the
+        /// pieces of the joined groups next to it. Empty for anything else.
+        /// </summary>
+        public int[] SnapNeighbors(PlacementPreview preview)
+        {
+            PlacementKind snap = preview.Kind == PlacementKind.Blocked ? preview.BlockedSnap : preview.Kind;
+            if (snap != PlacementKind.Correct && snap != PlacementKind.Join)
+                return Array.Empty<int>();
+            var found = new SortedSet<int>();
+            foreach (int id in GetGroup(SelectedGroup).Pieces)
+                foreach (int neighbor in _pieces[id].Neighbors)
+                {
+                    int group = _groupOfPiece[neighbor];
+                    if (snap == PlacementKind.Correct ? _groups[group].State == GroupState.Correct
+                            : Array.IndexOf(preview.JoinGroups, group) >= 0)
+                        found.Add(neighbor);
+                }
+            var ids = new int[found.Count];
+            found.CopyTo(ids);
+            return ids;
+        }
+
         /// <summary>Whether a piece of the group shares a cell edge (in the finished mural) with a correctly placed piece.</summary>
         public bool TouchesCorrect(Group group)
         {

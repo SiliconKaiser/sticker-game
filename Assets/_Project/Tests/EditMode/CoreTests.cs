@@ -395,6 +395,9 @@ namespace StickerGame.Tests
             PlacementPreview blocked = session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000);
             Assert.AreEqual(PlacementKind.Blocked, blocked.Kind);
             Assert.AreEqual(PlacementKind.Correct, blocked.BlockedSnap, "it says it's the piece's own spot");
+            int[] against = session.SnapNeighbors(blocked);
+            Assert.IsNotEmpty(against, "it says which placed pieces it belongs next to");
+            CollectionAssert.AreEquivalent(target.Neighbors.Where(n => session.GroupOfPiece(n).State == GroupState.Correct), against);
             CollectionAssert.AreEqual(new[] { session.GroupOfPiece(blocker.Id).Id }, blocked.Blockers, "it says what's in the way");
             Assert.IsFalse(session.Place(0, session.CenterMm(target.Centroid), 1000));
 
@@ -531,7 +534,9 @@ namespace StickerGame.Tests
             Assert.AreEqual(pair.Offset, preview.Offset, "the ghost snaps to the spot next to a");
             CollectionAssert.AreEqual(new[] { blocker.Id }, preview.Blockers);
             Assert.AreEqual(PlacementKind.Join, preview.BlockedSnap);
-            CollectionAssert.AreEqual(new[] { pair.Id }, preview.JoinGroups, "it says which pieces it would join");
+            CollectionAssert.AreEqual(new[] { pair.Id }, preview.JoinGroups, "it says which group it would join");
+            CollectionAssert.Contains(session.SnapNeighbors(preview), a.Id, "and which of its pieces it sits against");
+            Assert.That(session.SnapNeighbors(preview), Is.All.Matches<int>(id => b.Neighbors.Contains(id) && pair.Pieces.Contains(id)));
             Assert.IsFalse(session.Place(0, aim, 1000));
 
             // Peeling the blocker off lets it join.

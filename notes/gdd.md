@@ -75,7 +75,8 @@ Together these make sweeping the walls with a piece impractical. If the target s
 sticker, the preview still shows at the snapped position but **red** ("can't place here"), and the stickers in the
 way **pulse red** (slowly, about once a second, and gently), so the player knows what to peel off. A snap (its own
 spot, or a join), also a blocked one, makes the **outline it would share** with the pieces it snaps to **glow** green,
-so the player sees which pieces it belongs with. The same tolerance applies to snapping onto a misplaced
+and those stuck pieces themselves (only the ones it would touch) **pulse green** like the blockers pulse red, so the
+player sees which pieces it belongs with. The same tolerance applies to snapping onto a misplaced
 group (below), and so does the blocked preview: a join spot that's in the way still shows (unless the group would be
 too big).
 
