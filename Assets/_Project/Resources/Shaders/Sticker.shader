@@ -137,7 +137,7 @@ Shader "StickerGame/Sticker"
                 // Held: the same maths in view space (x right, y up), so only the sticker's pose relative to the eye counts.
                 float3 n = held ? TransformWorldToViewDir(normal, true) : normal;
                 float3 p = held ? TransformWorldToView(input.positionWS) : input.positionWS;
-                float3 v = held ? normalize(-p) : view;
+                float3 v = held ? float3(0, 0, 1) : view; // the held camera is orthographic: it looks straight along -z
                 half facing = saturate(dot(n, v));
 
                 half holo = frontFace ? _Holo : 0;

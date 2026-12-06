@@ -28,8 +28,9 @@ namespace StickerGame.Game
         const float StickPower = 5f;
         const float InspectStickDegreesPerSecond = 180f;
         /// <summary>
-        /// The held stack, bottom right. Laid out in screen terms (half screen heights; x in from the right edge, y up from
-        /// the centre), so it looks the same at any field of view and screen shape: the selected item on top, facing the
+        /// The held stack, bottom right, drawn by the held items' own orthographic camera (one unit = half the screen's
+        /// height; x in from the right edge, y up from the centre), so it looks the same at any field of view and screen
+        /// shape: the selected item on top, facing the
         /// player, the others below it in hand order, each a step lower and tipped well away so their art shows at an
         /// angle, with gaps between.
         /// </summary>
@@ -45,6 +46,15 @@ namespace StickerGame.Game
         static readonly Vector2 StackStep = new Vector2(0.03f, -0.17f);
         const float StackBelowDepth = 0.85f, StackDepthStep = 0.02f;
         static readonly Quaternion StackBelowRotation = Quaternion.Euler(52f, -12f, 0f);
+        /// <summary>Inspecting: how big the item shows (its reach from its centre, in half screen heights) and how far back.</summary>
+        const float InspectRadius = 0.62f, InspectDepth = 0.8f;
+        /// <summary>
+        /// "Correctly placed" rises in pitch through a section: its first piece placed by the player sounds at the first
+        /// pitch, its last at the last, the ones between in even steps.
+        /// </summary>
+        const float FirstCorrectPitch = 0.85f, LastCorrectPitch = 1.4f;
+        /// <summary>After Resume, a click (or A) is ignored this long, and until it's let go: it was the click on Resume.</summary>
+        const float ResumeClickGrace = 0.25f;
         /// <summary>A dropped item starts this far out along the view (closer if something's right in front).</summary>
         const float DropDistance = 0.4f;
         /// <summary>
@@ -107,6 +117,11 @@ namespace StickerGame.Game
         /// <summary>Finished sections' seamless pictures (taken down again by a reset).</summary>
         readonly List<SectionReveal> _reveals = new List<SectionReveal>();
         bool _resetRequested;
+        /// <summary>Per section: how many pieces were already in their spots at the start (the correct sound's scale starts after them).</summary>
+        int[] _correctAtStart;
+        int[] _sectionSizes;
+        float _resumedAt = float.NegativeInfinity;
+        bool _resumeClickHeld;
         ulong _scatterSeed;
         /// <summary>Playing with a controller: the game runs without locking the mouse.</summary>
         bool _padPlaying;
@@ -149,6 +164,38 @@ namespace StickerGame.Game
         {
             _controls?.Dispose();
             SettleWatcher.Landed -= OnLanded;
+        }
+
+        /// <summary>The game's own mouse cursor (a gold dot in a ring; tools/promo/cursor.py), wherever the mouse shows.</summary>
+        static void SetCursor()
+        {
+            TextAsset png = Resources.Load<TextAsset>("Cursors/cursor")
+                            ?? throw new InvalidOperationException("Missing Resources/Cursors/cursor.bytes.");
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!texture.LoadImage(png.bytes))
+                throw new InvalidOperationException("Resources/Cursors/cursor.bytes isn't a PNG.");
+            Cursor.SetCursor(texture, new Vector2(texture.width / 2f, texture.height / 2f), CursorMode.Auto);
+        }
+
+        void CountStartingCorrect()
+        {
+            int sections = _session.Sections.Count;
+            _correctAtStart = new int[sections];
+            _sectionSizes = new int[sections];
+            for (int s = 0; s < sections; s++)
+            {
+                _correctAtStart[s] = _session.CorrectCount(s);
+                _sectionSizes[s] = _session.Pieces.Count(p => p.Section == s);
+            }
+        }
+
+        /// <summary>The correct sound's pitch for the section's latest correct piece.</summary>
+        float CorrectPitch(int section)
+        {
+            int placed = _session.CorrectCount(section) - _correctAtStart[section];
+            int toPlace = _sectionSizes[section] - _correctAtStart[section];
+            float t = toPlace <= 1 ? 1f : Mathf.Clamp01((placed - 1f) / (toPlace - 1f));
+            return Mathf.Lerp(FirstCorrectPitch, LastCorrectPitch, t);
         }
 
         void OnLanded(Vector3 point, float speed) => _sfx.PlayAt("land", point, Mathf.Clamp01(speed / 3f));
@@ -198,9 +245,11 @@ namespace StickerGame.Game
             _menu = new PauseMenu(_controls, _settings, Resume, () => _resetRequested = true, ApplySettings,
                 (name, volume) => _sfx.Play(name, volume, 0f));
             ApplySettings();
+            SetCursor();
             StartCoroutine(WarmUpShaders());
             SettleWatcher.Landed += OnLanded;
             _session.DrainEvents();
+            CountStartingCorrect();
             Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; loaded in {loaded - started:F2} s, " +
                       $"art and views in {Time.realtimeSinceStartup - loaded:F2} s; scatter seed {scatterSeed}.");
         }
@@ -333,7 +382,12 @@ namespace StickerGame.Game
             }
 
             Refresh();
-            if (!_inspecting && _controls.Click.WasPressedThisFrame())
+            // The click (or A) that pressed Resume mustn't also act in the game.
+            bool click = _controls.Click.WasPressedThisFrame() && !_resumeClickHeld &&
+                         Time.unscaledTime - _resumedAt > ResumeClickGrace;
+            if (_resumeClickHeld && !_controls.Click.IsPressed())
+                _resumeClickHeld = false;
+            if (!_inspecting && click)
                 Click();
             if (!_inspecting && _controls.Drop.WasPressedThisFrame())
                 Drop();
@@ -413,7 +467,7 @@ namespace StickerGame.Game
         void OpenMenu(bool silent)
         {
             _menu.Open();
-            Cursor.lockState = CursorLockMode.None;
+            Cursor.lockState = CursorLockMode.Confined; // kept in the window (not possible in a browser)
             Cursor.visible = true;
             _padPlaying = false;
             Time.timeScale = 0f;
@@ -435,6 +489,8 @@ namespace StickerGame.Game
             else
                 CaptureMouse();
             _sfx.Play("resume", 0.5f, 0f);
+            _resumedAt = Time.unscaledTime;
+            _resumeClickHeld = true;
             _mixer.PlayMusic();
         }
 
@@ -478,6 +534,7 @@ namespace StickerGame.Game
             if (_scripted)
                 return;
             Cursor.visible = PlayShowing;
+            Cursor.lockState = PlayShowing ? CursorLockMode.Confined : CursorLockMode.None;
             bool pad = Gamepad.current != null && PadTouched(Gamepad.current);
             bool anything = pad || Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
                             Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
@@ -639,6 +696,7 @@ namespace StickerGame.Game
                 _views.PoseOnWall(group.Id);
             Scatter();
             _session.DrainEvents();
+            CountStartingCorrect();
             _preview = new PlacementPreview(PlacementKind.None);
             _target = new Target { Kind = TargetKind.None, Group = -1 };
             _inspecting = false;
@@ -906,7 +964,8 @@ namespace StickerGame.Game
                         break;
                     case GameEventKind.PlacedCorrect:
                         Sound("stick", 0.9f);
-                        Sound("correct", 0.7f);
+                        if (!_scripted)
+                            _sfx.PlayPitched("correct", 0.7f, CorrectPitch(_session.Pieces[_session.GetGroup(e.Group).Pieces[0]].Section));
                         _views.PoseOnWall(e.Group);
                         foreach (PieceView piece in _views.Get(e.Group).Pieces)
                             _glow.Add(piece.Material, 0f, 0.6f, 0.9f);
@@ -981,18 +1040,18 @@ namespace StickerGame.Game
                 if (k == 0)
                 {
                     float t = Mathf.SmoothStep(0f, 1f, _inspectBlend);
-                    position = Vector3.Lerp(StackPoint(stackTop, StackTopDepth),
-                        new Vector3(0f, 0f, Mathf.Max(0.42f, radius * 1.9f)), t);
+                    position = Vector3.Lerp(new Vector3(stackTop.x, stackTop.y, StackTopDepth),
+                        new Vector3(0f, 0f, InspectDepth), t);
                     pose = Quaternion.Slerp(StackTopRotation, Quaternion.Euler(_inspectPitch, _inspectYaw, 0f), t);
-                    scale = Mathf.Lerp(StackTopRadius * HalfHeight(StackTopDepth) / radius, 1f, t); // real size to inspect
+                    scale = Mathf.Lerp(StackTopRadius, InspectRadius, t) / radius;
                 }
                 else
                 {
                     float depth = StackBelowDepth + StackDepthStep * k;
                     Vector2 at = stackTop + new Vector2(0f, -StackFirstDrop) + StackStep * (k - 1);
-                    position = StackPoint(at, depth);
+                    position = new Vector3(at.x, at.y, depth);
                     pose = StackBelowRotation;
-                    scale = StackBelowRadius * HalfHeight(depth) / radius;
+                    scale = StackBelowRadius / radius;
                 }
                 Transform root = view.Transform;
                 root.localPosition = Vector3.Lerp(root.localPosition, position, step);
@@ -1001,11 +1060,6 @@ namespace StickerGame.Game
             }
         }
 
-        /// <summary>Half the screen's height, in metres, at a distance in front of the camera.</summary>
-        float HalfHeight(float depth) => depth * Mathf.Tan(_player.Camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
-
-        /// <summary>A point in camera space at a depth, given in half screen heights from the screen's centre.</summary>
-        Vector3 StackPoint(Vector2 screen, float depth) => new Vector3(screen.x * HalfHeight(depth), screen.y * HalfHeight(depth), depth);
 
         /// <summary>How far a group's cells reach from its centroid cell, in metres.</summary>
         float Radius(Group group)

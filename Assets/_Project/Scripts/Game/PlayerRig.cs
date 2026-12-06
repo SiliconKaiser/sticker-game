@@ -169,6 +169,9 @@ namespace StickerGame.Game
             heldGo.transform.SetParent(cameraGo.transform, false);
             rig.HeldCamera = heldGo.AddComponent<Camera>();
             rig.HeldCamera.cullingMask = 1 << HeldLayer;
+            // Orthographic, one unit per half screen height: the stack and inspecting look the same at any field of view.
+            rig.HeldCamera.orthographic = true;
+            rig.HeldCamera.orthographicSize = 1f;
             rig.HeldCamera.nearClipPlane = 0.05f;
             rig.HeldCamera.farClipPlane = 3f;
             rig.HeldCamera.GetUniversalAdditionalCameraData().renderType = CameraRenderType.Overlay;
@@ -192,11 +195,10 @@ namespace StickerGame.Game
             return rig;
         }
 
-        /// <summary>The vertical field of view, in degrees, for both cameras.</summary>
+        /// <summary>The room camera's vertical field of view, in degrees (the held items' camera is orthographic).</summary>
         public void SetFieldOfView(float degrees)
         {
             Camera.fieldOfView = degrees;
-            HeldCamera.fieldOfView = degrees;
         }
 
         public void SetPose(Vector3 position, float yaw, float pitch)

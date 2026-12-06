@@ -12,13 +12,15 @@ in Unity's Audio Mixer window if needed, keeping the group and parameter names.
 
 Copied from the Imphenzia *Universal Sound FX* library (`~/game-dev/resources/imphenzia-universal-sound-fx`) into
 `Assets/_Project/Resources/Audio/`, renamed by what they're for. `Sfx` plays them; numbered names (`pickup-1`,
-`pickup-2`) are variants picked at random, and every play is nudged ±5% in pitch. `SoundImport` (an
+`pickup-2`) are variants picked at random. Game sounds are nudged up to ±7% in pitch so repeats sound natural (menu
+sounds aren't). **correct** instead rises through a section: the first piece the player puts in its spot plays at
+0.85×, the section's last at 1.4×, the ones between in even steps (`GameController.CorrectPitch`). `SoundImport` (an
 `AssetPostprocessor` for `Resources/Audio/`) makes them **decompress on load and preload** with the game: loading a
 sound on its first play made the game hitch then.
 
 | Sound | When | Source file |
 | --- | --- | --- |
-| pickup-1, -2 | picking a sticker up | CARDS/CARDS_Deal_01_RR1, RR2 |
+| pickup | picking a sticker up | CARDS/CARDS_Deal_01_RR1 |
 | peel | peeling a misplaced sticker off | FOLEY/GAFFER_TAPE/FOLEY_Gaffer_Tape_Remove |
 | stick | sticking anything onto the wall | THUDS_THUMPS/THUD_Subtle_Tap |
 | correct | (with stick) into its own spot | PUZZLES/PUZZLE_Success_Xylophone_2_One_Note_Dry |

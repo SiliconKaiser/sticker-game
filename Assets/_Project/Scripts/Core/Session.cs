@@ -406,11 +406,16 @@ namespace StickerGame.Core
             _events.Add(new GameEvent(GameEventKind.HandChanged, group.Id));
         }
 
+        /// <summary>
+        /// A new item goes in just before the selected one and becomes selected, so the one that was selected comes
+        /// right after it (in the held stack: just below the new one).
+        /// </summary>
         void TakeIntoHand(Group group)
         {
             group.State = GroupState.Held;
-            _hand.Add(group.Id);
-            SelectedSlot = _hand.Count - 1;
+            int slot = Math.Max(0, SelectedSlot);
+            _hand.Insert(slot, group.Id);
+            SelectedSlot = slot;
         }
 
         void RemoveFromHand(Group group)

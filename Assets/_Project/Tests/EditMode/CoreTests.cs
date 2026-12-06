@@ -152,16 +152,32 @@ namespace StickerGame.Tests
             for (int i = 0; i < 5; i++)
                 Assert.IsTrue(session.PickUp(loose[i].Id, 0));
             Assert.IsFalse(session.PickUp(loose[5].Id, 0));
-            Assert.AreEqual(4, session.SelectedSlot);
-            session.Cycle(1);
             Assert.AreEqual(0, session.SelectedSlot);
             session.Cycle(-1);
             Assert.AreEqual(4, session.SelectedSlot);
+            session.Cycle(1);
+            Assert.AreEqual(0, session.SelectedSlot);
             session.SelectSlot(2);
             Assert.AreEqual(loose[2].Id, session.SelectedGroup);
             Assert.AreEqual(loose[2].Id, session.Release());
             Assert.AreEqual(GroupState.Loose, loose[2].State);
             Assert.AreEqual(4, session.Hand.Count);
+        }
+
+        [Test]
+        public void ANewPieceGoesJustBeforeTheSelectedOne()
+        {
+            Session session = TestLevels.Room();
+            var loose = session.Groups.Where(g => g.State == GroupState.Loose).Take(4).Select(g => g.Id).ToList();
+            session.PickUp(loose[0], 0);
+            session.PickUp(loose[1], 0);
+            session.PickUp(loose[2], 0);
+            CollectionAssert.AreEqual(new[] { loose[2], loose[1], loose[0] }, session.Hand);
+            Assert.AreEqual(loose[2], session.SelectedGroup);
+            session.SelectSlot(2); // the oldest
+            session.PickUp(loose[3], 0);
+            CollectionAssert.AreEqual(new[] { loose[2], loose[1], loose[3], loose[0] }, session.Hand);
+            Assert.AreEqual(loose[3], session.SelectedGroup); // and the one selected before comes right after it
         }
 
         [Test]
@@ -346,7 +362,7 @@ namespace StickerGame.Tests
 
             // Peel the blocker off and the spot is free again.
             Assert.IsTrue(session.Peel(session.GroupOfPiece(blocker.Id).Id));
-            session.SelectSlot(0);
+            session.SelectSlot(1); // the peeled one went in before the target
             Assert.AreEqual(target.Id, session.GetGroup(session.SelectedGroup).Pieces[0]);
             Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000).Kind);
         }
@@ -481,7 +497,7 @@ namespace StickerGame.Tests
             // Peeling the blocker off lets it join.
             session.SelectSlot(0);
             Assert.IsTrue(session.Peel(blocker.Id));
-            session.SelectSlot(0);
+            session.SelectSlot(1); // the peeled one went in before it
             Assert.AreEqual(PlacementKind.Join, session.PreviewPlacement(0, aim, 1000).Kind);
         }
 

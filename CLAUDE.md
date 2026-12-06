@@ -3,7 +3,8 @@
 "Quiet Restoration" is the game's name (shown on the title screen; `GameController.Title`). "Sticker Game"
 was the working title and is still the project's, the code's and the build's name. The title font is Italianno
 (`Resources/Fonts`, SIL Open Font License alongside). The itch.io cover is `promo/itch-cover.png`, made by
-`python3 tools/promo/cover.py`.
+`python3 tools/promo/cover.py`; the mouse cursor is `Resources/Cursors/cursor.bytes` (a PNG), made by
+`python3 tools/promo/cursor.py`. Web builds use the `Assets/WebGLTemplates/Fill` page: just the game, filling its frame.
 
 ## Project stage: greenfield, early development
 

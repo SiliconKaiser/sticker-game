@@ -91,10 +91,12 @@ too big).
 ## Player
 
 - First person, **desktop** (keyboard + mouse).
-- Holds up to **5 items** (pieces or groups) and cycles between them. They show as a **stack** in the bottom right:
+- Holds up to **5 items** (pieces or groups) and cycles between them. A newly picked-up item goes on top and the one
+  that was selected moves to just below it. They show as a **stack** in the bottom right:
   the selected one on top, facing the player and about twice the size of the others, the others below it in hand order, tipped well away (about
   50°) with gaps so their art still shows. Cycling turns them round the stack. The selected one stays in the stack
-  while its ghost shows on the wall. Held items are drawn over everything, so they never sink into a wall the player
+  while its ghost shows on the wall. Held items (the stack and inspecting) are drawn by their own **orthographic** camera, so they look the same at any
+  field of view, over everything, so they never sink into a wall the player
   stands against, and lit by their own fixed light (not the room's), also while inspected, so walking round doesn't
   change their sheen; tilting one while inspecting does.
 - Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), drop (leaves from the middle of the
@@ -131,6 +133,8 @@ too big).
   title font). After about 4.5 s a **Play** button shows in the bottom-right corner, on a soft shadow fading out of
   the corner, with a faint warm glow and underline that breathe slowly (click, Enter / Space, A or Start)
   and the screen waits for it. Any input before then skips to that point. The pause menu only appears once playing.
+- The mouse pointer (title screen, pause menu) is the game's own: a gold dot in a cream ring. It's kept inside the
+  window on desktop builds (browsers don't allow that).
 
 - The **crosshair** says what a click would do, without text: a dot (nothing, including out of reach), a breathing
   ring (pick up / peel), a ring with ticks (put it here: on the wall, or down on free floor), a green popping ring
