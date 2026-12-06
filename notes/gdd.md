@@ -91,6 +91,8 @@ too big).
 ## Player
 
 - First person, **desktop** (keyboard + mouse).
+- The held stack sits low in the bottom-right corner, the items below the selected one close together and
+  overlapping.
 - Holds up to **5 items** (pieces or groups) and cycles between them. A newly picked-up item goes on top and the one
   that was selected moves to just below it. They show as a **stack** in the bottom right:
   the selected one on top, facing the player and about twice the size of the others, the others below it in hand order, tipped well away (about

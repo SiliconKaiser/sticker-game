@@ -74,3 +74,9 @@ van, the day-to-night change happens within about a metre.
 
 - Entities come out smaller than asked (people ~1/10 of the band height, ~12 cm on the wall). Kept for now; judge in
   game whether pieces ~35 cm across read well.
+
+## Edits to mural v1 (2026-12-05)
+
+One sun and one moon only: the beach's left sun (and its glint on the sea) and the night's second moon were painted
+out, and the desert's sunset (sun and glow) became a plain day-to-night sky. Done on `mural-v1-game.png` (the original
+is kept as `mural-v1-game-before-sky-fix.png`), then exported with the v3-game labels, so the pieces didn't change.

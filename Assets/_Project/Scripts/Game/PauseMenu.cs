@@ -298,7 +298,7 @@ namespace StickerGame.Game
                     if (!Mathf.Approximately(before, focused.Get()))
                     {
                         if (focused.Label == "Sound effects")
-                            _sound("stick", 0.4f); // hear the new level
+                            _sound("correct", 0.4f); // hear the new level
                         else
                             Click();
                     }
@@ -467,7 +467,7 @@ namespace StickerGame.Game
             else if (e.type == EventType.MouseUp && _dragging >= 0)
             {
                 if (_dragging < items.Count && items[_dragging].Label == "Sound effects")
-                    _sound("stick", 0.8f); // hear the new level
+                    _sound("correct", 0.8f); // hear the new level
                 _dragging = -1;
                 e.Use();
             }

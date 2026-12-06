@@ -34,16 +34,16 @@ namespace StickerGame.Game
         /// player, the others below it in hand order, each a step lower and tipped well away so their art shows at an
         /// angle, with gaps between.
         /// </summary>
-        static readonly Vector2 StackTopInset = new Vector2(0.5f, 0.04f);
+        static readonly Vector2 StackTopInset = new Vector2(0.5f, -0.38f);
         /// <summary>About twice the items below, so the selected one stands out.</summary>
         const float StackTopRadius = 0.28f;
         const float StackTopDepth = 0.8f;
         static readonly Quaternion StackTopRotation = Quaternion.Euler(10f, -12f, 0f);
         const float StackBelowRadius = 0.14f;
         /// <summary>From the top item's centre down to the first item below's (the items below are tipped, so look shorter).</summary>
-        const float StackFirstDrop = 0.39f;
+        const float StackFirstDrop = 0.195f;
         /// <summary>From one item below to the next: lower, a little to the right, a little further back.</summary>
-        static readonly Vector2 StackStep = new Vector2(0.03f, -0.17f);
+        static readonly Vector2 StackStep = new Vector2(0.015f, -0.085f);
         const float StackBelowDepth = 0.85f, StackDepthStep = 0.02f;
         static readonly Quaternion StackBelowRotation = Quaternion.Euler(52f, -12f, 0f);
         /// <summary>Inspecting: how big the item shows (its reach from its centre, in half screen heights) and how far back.</summary>
@@ -183,15 +183,41 @@ namespace StickerGame.Game
             Cursor.visible = false;
         }
 
+        /// <summary>Frames after the pointer is shown before its position is trusted (unlocking moves the mouse once).</summary>
+        const int PointerSettleFrames = 2;
+        int _pointerSettledFrame;
+        Vector2 _pointerSettledAt;
+        bool _pointerMoved;
+
+        /// <summary>
+        /// Shows or hides the game's pointer. Right after the mouse is released its reported position is stale (and jumps
+        /// once), so the pointer only appears once the player actually moves the mouse.
+        /// </summary>
         void ShowPointer(bool shown)
         {
+            if (shown && !_pointerShown)
+            {
+                _pointerMoved = false;
+                _pointerSettledFrame = Time.frameCount + PointerSettleFrames;
+            }
             _pointerShown = shown;
             Cursor.visible = false;
         }
 
+        void TrackPointer()
+        {
+            if (!_pointerShown || _pointerMoved || Mouse.current == null)
+                return;
+            Vector2 at = Mouse.current.position.ReadValue();
+            if (Time.frameCount <= _pointerSettledFrame)
+                _pointerSettledAt = at;
+            else if (at != _pointerSettledAt)
+                _pointerMoved = true;
+        }
+
         void DrawPointer(float scale)
         {
-            if (!_pointerShown || Event.current.type != EventType.Repaint)
+            if (!_pointerShown || !_pointerMoved || Event.current.type != EventType.Repaint)
                 return;
             float size = _pointerTexture.width * Mathf.Max(1f, scale * 0.8f);
             Vector2 at = Event.current.mousePosition;
@@ -368,6 +394,7 @@ namespace StickerGame.Game
                 return;
 
             CountFrame();
+            TrackPointer();
             if (_introTime >= 0f)
             {
                 UpdateIntro();
@@ -941,7 +968,7 @@ namespace StickerGame.Game
             if (group < 0)
                 return;
             LayOnPile(group, point.x, point.z, point.y, _player.Yaw);
-            _sfx.Play("set-down", 0.8f);
+            _sfx.Play("land", 0.6f);
         }
 
         /// <summary>A click that needs a free hand: a soft "no" and the held stack flashes.</summary>
@@ -985,17 +1012,16 @@ namespace StickerGame.Game
                         break;
                     case GameEventKind.PlacedMisplaced:
                         _views.PoseOnWall(e.Group);
-                        Sound("stick", 0.9f);
+                        Sound("correct", 0.7f);
                         break;
                     case GameEventKind.Joined:
-                        Sound("stick", 0.9f);
+                        Sound("correct", 0.7f);
                         Sound("join", 0.6f);
                         _views.Merge(e.Group, e.Merged);
                         foreach (PieceView piece in _views.Get(e.Group).Pieces)
                             _glow.Add(piece.Material, 0f, 0.4f, 0.35f);
                         break;
                     case GameEventKind.PlacedCorrect:
-                        Sound("stick", 0.9f);
                         if (!_scripted)
                             _sfx.PlayPitched("correct", 0.7f, CorrectPitch(_session.Pieces[_session.GetGroup(e.Group).Pieces[0]].Section));
                         _views.PoseOnWall(e.Group);

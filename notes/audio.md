@@ -22,21 +22,19 @@ sound on its first play made the game hitch then.
 | --- | --- | --- |
 | pickup | picking a sticker up | CARDS/CARDS_Deal_01_RR1 |
 | peel | peeling a misplaced sticker off | FOLEY/GAFFER_TAPE/FOLEY_Gaffer_Tape_Remove |
-| stick | sticking anything onto the wall | THUDS_THUMPS/THUD_Subtle_Tap |
-| correct | (with stick) into its own spot | Fabian's own (correct-placement.wav) |
-| join | (with stick) joining misplaced neighbours | PUZZLES/PUZZLE_Success_Xylophone_2_Two_Note_Climb_Bright_Dry |
+| correct | sticking anything onto the wall (pitch-rising when it's the piece's own spot) | Fabian's own (correct-placement.wav) |
+| join | (with correct) joining misplaced neighbours | PUZZLES/PUZZLE_Success_Xylophone_2_Two_Note_Climb_Bright_Dry |
 | section | a section finished | Fabian's own (section-complete.wav) |
 | complete | the whole room finished | Fabian's own (mural-complete.wav) |
 | snap | the crosshair turns green (a snap is found) | USER_INTERFACES/Clicks_Taps/UI_Click_Organic |
 | nope | a click that can't do anything (blocked, too far, hands full) | USER_INTERFACES/Errors/UI_Error_Subtle |
-| rotate | turning the held sticker | USER_INTERFACES/Clicks_Taps/UI_Click_Tap_05 |
+| rotate | turning the held sticker | Fabian's own (rotate.wav) |
 | cycle | switching held sticker | USER_INTERFACES/Clicks_Taps/UI_Click_Subtle |
 | toss | dropping (the Drop key) | WHOOSHES/Air/WHOOSH_Air_Fast_Subtle_RR1 |
-| land | a dropped sticker first hits something (placed in 3D, louder when faster) | THUDS_THUMPS/THUD_Subtle_Muted_01 |
-| set-down | setting a sticker down | CARDS/CARDS_Deal_02_RR1 |
+| land | a dropped sticker first hits something (placed in 3D, louder when faster), and setting one down | THUDS_THUMPS/THUD_Subtle_Muted_01 |
 | pause, resume | pausing and resuming | USER_INTERFACES/Appear_Disappear/UI_3_Clicks_01_Disappear, _Appear |
 
-The pause menu reuses some: cycle for every menu action (moving the focus, pressing, switching tabs, toggling), stick
+The pause menu reuses some: cycle for every menu action (moving the focus, pressing, switching tabs, toggling), correct
 (previewing the sound effects level), toss (the room reset).
 
 Picked by name and length, not by ear: swap any that sound wrong.
