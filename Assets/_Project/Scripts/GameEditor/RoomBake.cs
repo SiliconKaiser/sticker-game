@@ -49,6 +49,12 @@ namespace StickerGame.GameEditor
         /// out from the warm floorboards and plaster. sRGB.
         /// </summary>
         static readonly Color TablePaint = new Color(0.27f, 0.42f, 0.43f);
+        /// <summary>
+        /// The mural band is freshly painted: lighter and smoother than the plaster around it (its texture only faintly
+        /// in the normal map), so the band's top edge shows where no sticker is yet. sRGB.
+        /// </summary>
+        static readonly Color BandPaint = new Color(0.95f, 0.93f, 0.88f);
+        const float BandTexture = 0.15f;
 
         [MenuItem("Tools/Sticker Game/Build & Bake Room")]
         public static void BuildAndBake()
@@ -81,7 +87,7 @@ namespace StickerGame.GameEditor
 
             var root = new GameObject(Room.LookName);
             var look = new Look(root.transform);
-            BuildSurfaces(look, room);
+            BuildSurfaces(look, room, level.Walls, config.CellMm / 1000f);
             BuildMouldings(look, room);
             BuildWindows(look, room);
             BuildDoor(look, room);
@@ -111,19 +117,48 @@ namespace StickerGame.GameEditor
 
         // ---------- surfaces ----------
 
-        static void BuildSurfaces(Look look, Room room)
+        /// <summary>
+        /// The walls: plaster, but for the mural band (each wall's band from its frame), which is painted (BandPaint).
+        /// The band's own piece of wall is left out of the plaster, so the two never overlap.
+        /// </summary>
+        static void BuildSurfaces(Look look, Room room, WallSpec[] walls, float cell)
         {
-            float W = room.Width, D = room.Depth, H = Room.Height;
+            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom;
+            float bandTop = B + walls[0].Height * cell;
+            foreach (WallSpec wall in walls)
+                if (!Mathf.Approximately(B + wall.Height * cell, bandTop))
+                    throw new InvalidOperationException($"{wall.Name}'s band isn't as tall as {walls[0].Name}'s.");
+            // How far each band runs along its wall (south: from the west corner; west: from the south corner; north:
+            // from the west corner; east: from the north corner).
+            float south = walls[0].Width * cell, west = walls[1].Width * cell, north = walls[2].Width * cell, east = walls[3].Width * cell;
+
             var plaster = new MeshBuilder(PlasterTile);
-            plaster.Quad(new Vector3(0, 0, 0), new Vector3(0, 0, D), new Vector3(0, H, D), new Vector3(0, H, 0), Vector3.right);
-            plaster.Quad(new Vector3(W, 0, 0), new Vector3(W, 0, D), new Vector3(W, H, D), new Vector3(W, H, 0), Vector3.left);
-            // South, around the door.
-            plaster.Rect(0f, room.DoorLeft, 0f, H, 0f, Vector3.forward);
+            var band = new MeshBuilder(PlasterTile);
+            // West (x = 0) and east (x = W): plaster below and above the band, and beside it if it stops short.
+            foreach ((float y0, float y1) in new[] { (0f, B), (bandTop, H) })
+            {
+                plaster.Quad(new Vector3(0, y0, 0), new Vector3(0, y0, D), new Vector3(0, y1, D), new Vector3(0, y1, 0), Vector3.right);
+                plaster.Quad(new Vector3(W, y0, 0), new Vector3(W, y0, D), new Vector3(W, y1, D), new Vector3(W, y1, 0), Vector3.left);
+            }
+            if (D - west > 0.001f)
+                plaster.Quad(new Vector3(0, B, west), new Vector3(0, B, D), new Vector3(0, bandTop, D), new Vector3(0, bandTop, west), Vector3.right);
+            if (D - east > 0.001f)
+                plaster.Quad(new Vector3(W, B, 0), new Vector3(W, B, D - east), new Vector3(W, bandTop, D - east), new Vector3(W, bandTop, 0), Vector3.left);
+            band.Quad(new Vector3(0, B, 0), new Vector3(0, B, west), new Vector3(0, bandTop, west), new Vector3(0, bandTop, 0), Vector3.right);
+            band.Quad(new Vector3(W, B, D - east), new Vector3(W, B, D), new Vector3(W, bandTop, D), new Vector3(W, bandTop, D - east), Vector3.left);
+            // South, around the door; its band runs from the west corner towards the door.
+            plaster.Rect(0f, room.DoorLeft, 0f, B, 0f, Vector3.forward);
+            plaster.Rect(0f, room.DoorLeft, bandTop, H, 0f, Vector3.forward);
+            plaster.Rect(south, room.DoorLeft, B, bandTop, 0f, Vector3.forward);
+            band.Rect(0f, south, B, bandTop, 0f, Vector3.forward);
             plaster.Rect(room.DoorRight, W, 0f, H, 0f, Vector3.forward);
             plaster.Rect(room.DoorLeft, room.DoorRight, Room.DoorTop, H, 0f, Vector3.forward);
-            // North, around the two arched windows; their openings' sides, sills and arches.
+            // North, around the two arched windows (above the band); their openings' sides, sills and arches.
             float r = Room.WindowWidth / 2;
-            plaster.Rect(0f, W, 0f, Room.WindowSill, D, Vector3.back);
+            plaster.Rect(0f, W, 0f, B, D, Vector3.back);
+            plaster.Rect(north, W, B, bandTop, D, Vector3.back);
+            plaster.Rect(0f, W, bandTop, Room.WindowSill, D, Vector3.back);
+            band.Rect(0f, north, B, bandTop, D, Vector3.back);
             plaster.Rect(0f, W, Room.WindowTop, H, D, Vector3.back);
             float from = 0f;
             foreach (float c in room.WindowCenters)
@@ -150,6 +185,7 @@ namespace StickerGame.GameEditor
             }
             plaster.Rect(from, W, Room.WindowSill, Room.WindowTop, D, Vector3.back);
             look.Add("Walls", plaster, look.Textured("Plaster", "plaster", 0.05f));
+            look.Add("Mural band", band, look.PaintedSurface("Band paint", BandPaint.linear, "plaster", BandTexture));
 
             var floor = new MeshBuilder(FloorTile);
             floor.Quad(new Vector3(0, 0, 0), new Vector3(W, 0, 0), new Vector3(W, 0, D), new Vector3(0, 0, D), Vector3.up);
@@ -447,6 +483,15 @@ namespace StickerGame.GameEditor
                 Material m = Lit(name, 0.25f);
                 m.SetTexture("_BaseMap", Load(colorMap));
                 Normal(m, normalMap, 1f);
+                return Save(name, m);
+            }
+
+            /// <summary>A surface painted one colour, its texture only in the normal map (at this strength).</summary>
+            public Material PaintedSurface(string name, Color linear, string texture, float normalStrength)
+            {
+                Material m = Lit(name, 0.12f);
+                m.SetColor("_BaseColor", linear.gamma);
+                Normal(m, $"{Art}/Textures/{texture}-normal.jpg", normalStrength);
                 return Save(name, m);
             }
 

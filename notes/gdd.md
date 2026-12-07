@@ -192,7 +192,8 @@ Goal: prove the core loop and get real numbers for pacing.
   grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m (room 2.7 m tall), running around all four walls from the door and
   continuing around the corners and reaching right into them; no piece crosses a corner. The dado rail marks its
-  bottom edge; its top edge is not marked (see decisions).
+  bottom edge; the band itself is freshly painted, lighter and smoother than the plaster around it, so its top edge
+  shows too.
 - About **400 pieces** in total, cut as above, ~5% anchors.
 - Pieces scattered on the **floor and surfaces** (the floor with its drop cloths, and the table) only.
 - One finish for every sticker: matte paper with a slight sheen.
@@ -215,8 +216,6 @@ Goal: prove the core loop and get real numbers for pacing.
 - **Groups around corners:** the image continues around corners, but a group can't bend around one.
 - **Art pipeline** with control over region shapes.
 - Exact group circumscribed-circle threshold.
-- Does the band's top edge need a mark (a thin trim line, or the band painted a lighter shade as before), now that the
-  dado rail marks only its bottom?
 
 ## Ideas for later
 
