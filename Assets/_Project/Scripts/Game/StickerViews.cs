@@ -519,18 +519,36 @@ namespace StickerGame.Game
             return (outward * 0.6f + Vector3.up * 0.3f, spin);
         }
 
-        static readonly int HeldId = Shader.PropertyToID("_Held");
-
-        /// <summary>
-        /// Held items go on the held layer (drawn over everything, so they never sink into a wall) and are lit by their
-        /// own fixed light (so walking round the room doesn't change them).
-        /// </summary>
+        /// <summary>Held items go on the held layer (drawn over everything, so they never sink into a wall).</summary>
         static void SetHeld(GroupView view, bool held)
         {
             foreach (Transform t in view.Root.GetComponentsInChildren<Transform>(true))
                 t.gameObject.layer = held ? PlayerRig.HeldLayer : 0;
+        }
+
+        /// <summary>
+        /// The box around a group's outline in its root's plane once turned <paramref name="rotation"/> quarter turns
+        /// (as it's shown: the root's own turn included), in metres from its centroid.
+        /// </summary>
+        public Rect TurnedFace(int groupId, int rotation)
+        {
+            GroupView view = Get(groupId);
+            Vector3 shift = view.Content.localPosition;
+            Quaternion turn = Quaternion.Euler(0f, 0f, 90f * rotation);
+            float xMin = float.MaxValue, yMin = float.MaxValue, xMax = float.MinValue, yMax = float.MinValue;
             foreach (PieceView piece in view.Pieces)
-                piece.Material.SetFloat(HeldId, held ? 1f : 0f);
+            {
+                Bounds b = piece.Filter.sharedMesh.bounds;
+                foreach (Vector3 corner in new[] { b.min, new Vector3(b.min.x, b.max.y, 0f), new Vector3(b.max.x, b.min.y, 0f), b.max })
+                {
+                    Vector3 p = turn * (new Vector3(corner.x, corner.y, 0f) + shift);
+                    xMin = Mathf.Min(xMin, p.x);
+                    xMax = Mathf.Max(xMax, p.x);
+                    yMin = Mathf.Min(yMin, p.y);
+                    yMax = Mathf.Max(yMax, p.y);
+                }
+            }
+            return Rect.MinMaxRect(xMin, yMin, xMax, yMax);
         }
 
         static void SetLoosePhysics(GroupView view)

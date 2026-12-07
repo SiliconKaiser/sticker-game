@@ -28,26 +28,23 @@ namespace StickerGame.Game
         const float StickPower = 5f;
         const float InspectStickDegreesPerSecond = 180f;
         /// <summary>
-        /// The held stack, bottom right, drawn by the held items' own orthographic camera (one unit = half the screen's
-        /// height; x in from the right edge, y up from the centre), so it looks the same at any field of view and screen
-        /// shape: the selected item on top, facing the
-        /// player, the others below it in hand order, each a step lower and tipped well away so their art shows at an
-        /// angle, with gaps between.
+        /// The held stack, in the hand's space (PlayerRig.Hand: at the eyes, turning with the body, not tilting with the
+        /// view; metres, x right, y up, z ahead). Items are held at their true size. The selected one is on top, facing
+        /// the eyes and tipped back a little, hung by its top-left corner (of its turned outline's box) at
+        /// StackCorner, a share of the half view toward the right and up, when looking straight ahead, so the top
+        /// item fills the right third of the screen; a wide or tall one runs off the screen's right or bottom edge
+        /// (looking down shows the rest). The items below fan out behind it, each a step further left, higher and back,
+        /// and turned a little more, so a slice of each one's picture shows above the top item's, however tall it is.
         /// </summary>
-        static readonly Vector2 StackTopInset = new Vector2(0.5f, -0.38f);
-        /// <summary>About twice the items below, so the selected one stands out.</summary>
-        const float StackTopRadius = 0.28f;
-        const float StackTopDepth = 0.8f;
-        static readonly Quaternion StackTopRotation = Quaternion.Euler(10f, -12f, 0f);
-        const float StackBelowRadius = 0.14f;
-        /// <summary>From the top item's centre down to the first item below's (the items below are tipped, so look shorter).</summary>
-        const float StackFirstDrop = 0.195f;
-        /// <summary>From one item below to the next: lower, a little to the right, a little further back.</summary>
-        static readonly Vector2 StackStep = new Vector2(0.015f, -0.085f);
-        const float StackBelowDepth = 0.85f, StackDepthStep = 0.02f;
-        static readonly Quaternion StackBelowRotation = Quaternion.Euler(52f, -12f, 0f);
-        /// <summary>Inspecting: how big the item shows (its reach from its centre, in half screen heights) and how far back.</summary>
-        const float InspectRadius = 0.62f, InspectDepth = 0.8f;
+        const float HoldDistance = 0.7f;
+        static readonly Vector2 StackCorner = new Vector2(0.3f, 0.05f);
+        const float StackTilt = 12f;
+        /// <summary>From one item to the next one below it, in the top item's plane (x, y) and behind it (z, more than a piece's thickness).</summary>
+        static readonly Vector3 FanStep = new Vector3(-0.08f, 0.06f, 0.1f);
+        const float FanTurn = 5f;
+        /// <summary>Inspecting: the item's centre this far ahead, so its farthest point reaches this share of the half view.</summary>
+        const float InspectFill = 0.6f;
+        const float MinInspectDistance = 0.12f;
         /// <summary>After Resume, a click (or A) is ignored this long, and until it's let go: it was the click on Resume.</summary>
         const float ResumeClickGrace = 0.25f;
         /// <summary>A dropped item starts this far out along the view (closer if something's right in front).</summary>
@@ -1063,9 +1060,9 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Poses the held items as a stack in the bottom right: the selected one on top, facing the player (or up close
-        /// while inspecting), the rest below it in hand order. Cycling moves them round the stack. The selected one stays
-        /// there while its ghost shows on the wall. A click that needed a free hand flashes them amber.
+        /// Poses the held items as the stack (see HoldDistance), or the selected one up close while inspecting. Cycling
+        /// moves them round the stack. The selected one stays there while its ghost shows on the wall. A click that
+        /// needed a free hand flashes them amber.
         /// </summary>
         void UpdateHand()
         {
@@ -1080,7 +1077,12 @@ namespace StickerGame.Game
             float flash = Mathf.Clamp01((_handFlashUntil - Time.time) / 0.6f) * (0.5f + 0.5f * Mathf.Sin(Time.time * 30f));
             var flashColor = new Color(1f, 0.6f, 0.15f, 0.6f * flash);
             float step = Mathf.Clamp01(Time.deltaTime * 10f);
-            var stackTop = new Vector2(_player.Camera.aspect - StackTopInset.x, StackTopInset.y);
+
+            Camera eye = _player.Camera;
+            Transform handSpace = _player.Hand;
+            float halfHeight = Mathf.Tan(eye.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            var corner = new Vector3(StackCorner.x * halfHeight * eye.aspect, StackCorner.y * halfHeight, 1f) * HoldDistance;
+            Quaternion facing = Quaternion.LookRotation(corner) * Quaternion.Euler(StackTilt, 0f, 0f);
             for (int k = 0; k < hand.Count; k++)
             {
                 int id = hand[(selected + k) % hand.Count];
@@ -1088,35 +1090,29 @@ namespace StickerGame.Game
                 GroupView view = _views.Get(id);
                 view.Root.SetActive(true);
                 _views.Highlight(id, flashColor);
-                float radius = Radius(group);
-                Vector3 position;
-                Quaternion pose;
-                float scale;
-                if (k == 0)
+
+                // Hung by the top-left corner of its turned outline's box.
+                Quaternion pose = facing * Quaternion.Euler(0f, 0f, FanTurn * k);
+                Rect face = _views.TurnedFace(id, group.Rotation);
+                Vector3 hang = corner + facing * Vector3.Scale(FanStep, new Vector3(k, k, k));
+                Vector3 position = hang - pose * new Vector3(face.xMin, face.yMax, 0f);
+                if (k == 0 && _inspectBlend > 0f)
                 {
                     float t = Mathf.SmoothStep(0f, 1f, _inspectBlend);
-                    position = Vector3.Lerp(new Vector3(stackTop.x, stackTop.y, StackTopDepth),
-                        new Vector3(0f, 0f, InspectDepth), t);
-                    pose = Quaternion.Slerp(StackTopRotation, Quaternion.Euler(_inspectPitch, _inspectYaw, 0f), t);
-                    scale = Mathf.Lerp(StackTopRadius, InspectRadius, t) / radius;
-                }
-                else
-                {
-                    float depth = StackBelowDepth + StackDepthStep * k;
-                    Vector2 at = stackTop + new Vector2(0f, -StackFirstDrop) + StackStep * (k - 1);
-                    position = new Vector3(at.x, at.y, depth);
-                    pose = StackBelowRotation;
-                    scale = StackBelowRadius / radius;
+                    float distance = Mathf.Max(MinInspectDistance, Radius(group) / (InspectFill * halfHeight));
+                    Vector3 close = handSpace.InverseTransformPoint(eye.transform.TransformPoint(0f, 0f, distance));
+                    Quaternion turned = Quaternion.Inverse(handSpace.rotation) * eye.transform.rotation *
+                                        Quaternion.Euler(_inspectPitch, _inspectYaw, 0f);
+                    position = Vector3.Lerp(position, close, t);
+                    pose = Quaternion.Slerp(pose, turned, t);
                 }
                 Transform root = view.Transform;
                 root.localPosition = Vector3.Lerp(root.localPosition, position, step);
                 root.localRotation = Quaternion.Slerp(root.localRotation, pose * Quaternion.Euler(0f, 0f, 90f * group.Rotation), step);
-                root.localScale = Vector3.Lerp(root.localScale, Vector3.one * scale, step);
+                root.localScale = Vector3.Lerp(root.localScale, Vector3.one, step);
             }
         }
 
-
-        /// <summary>How far a group's cells reach from its centroid cell, in metres.</summary>
         float Radius(Group group)
         {
             Int2 c = group.Centroid;
@@ -1353,6 +1349,15 @@ namespace StickerGame.Game
                         Hold(game, LoosePieceNear(game, 1, new Vector2(0.2f, 0.3f)), rotation: 0);
                         game._session.SelectSlot(1);
                         game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
+                        break;
+                    case "hand-down": // the hand, looking down at the floor: the stack rises and shows from above
+                        Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.8f)), rotation: 1);
+                        Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
+                        Hold(game, LoosePieceNear(game, 2, new Vector2(0.3f, 0.5f)), rotation: 0);
+                        Hold(game, LoosePieceNear(game, 3, new Vector2(0.6f, 0.4f)), rotation: 2);
+                        Hold(game, LoosePieceNear(game, 1, new Vector2(0.2f, 0.3f)), rotation: 0);
+                        game._session.SelectSlot(1);
+                        game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 40f);
                         break;
                     case "hand-pad": // the hand, with the controller as the last device used
                         Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 1);

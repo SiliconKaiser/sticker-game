@@ -116,8 +116,8 @@ namespace StickerGame.Game
 
     /// <summary>
     /// First-person body: a character controller, the camera, and the hand anchor held items hang from. Held items are
-    /// on their own layer, drawn by an overlay camera after the room (with the depth cleared), so they stay whole even
-    /// with the player's nose against a wall.
+    /// on their own layer, drawn by an overlay camera (the same view, depth cleared) after the room, so they stay whole
+    /// even with the player's nose against a wall; they're lit by the room like everything else.
     /// </summary>
     public sealed class PlayerRig : MonoBehaviour
     {
@@ -134,7 +134,10 @@ namespace StickerGame.Game
         /// <summary>Draws only the held items, over the room.</summary>
         public Camera HeldCamera { get; private set; }
         public CharacterController Controller { get; private set; }
-        /// <summary>Held items hang here; the game moves it between the hand pose and the inspect pose.</summary>
+        /// <summary>
+        /// Held items hang here: at eye height, turning with the body but not tilting with the view, so looking down
+        /// raises the held stack on screen and shows it from above.
+        /// </summary>
         public Transform Hand { get; private set; }
         public float Yaw { get; private set; }
         public float Pitch { get; private set; }
@@ -173,10 +176,7 @@ namespace StickerGame.Game
             heldGo.transform.SetParent(cameraGo.transform, false);
             rig.HeldCamera = heldGo.AddComponent<Camera>();
             rig.HeldCamera.cullingMask = 1 << HeldLayer;
-            // Orthographic, one unit per half screen height: the stack and inspecting look the same at any field of view.
-            rig.HeldCamera.orthographic = true;
-            rig.HeldCamera.orthographicSize = 1f;
-            rig.HeldCamera.nearClipPlane = 0.05f;
+            rig.HeldCamera.nearClipPlane = 0.02f;
             rig.HeldCamera.farClipPlane = 3f;
             rig.HeldCamera.GetUniversalAdditionalCameraData().renderType = CameraRenderType.Overlay;
             rig.Camera.GetUniversalAdditionalCameraData().cameraStack.Add(rig.HeldCamera);
@@ -193,16 +193,18 @@ namespace StickerGame.Game
             headLight.shadows = LightShadows.None;
 
             rig.Hand = new GameObject("Hand").transform;
-            rig.Hand.SetParent(cameraGo.transform, false);
+            rig.Hand.SetParent(go.transform, false);
+            rig.Hand.localPosition = new Vector3(0f, EyeHeight, 0f);
 
             rig.SetPose(position, yaw, 8f);
             return rig;
         }
 
-        /// <summary>The room camera's vertical field of view, in degrees (the held items' camera is orthographic).</summary>
+        /// <summary>The view's vertical field of view, in degrees (both cameras).</summary>
         public void SetFieldOfView(float degrees)
         {
             Camera.fieldOfView = degrees;
+            HeldCamera.fieldOfView = degrees;
         }
 
         public void SetPose(Vector3 position, float yaw, float pitch)

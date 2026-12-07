@@ -8,7 +8,6 @@
 //   slanted edge shows the mix in between,
 // - _Placed: the wood is flat matte white instead (a correctly placed piece's edges),
 // - a glow for effects, a highlight (the whole piece tinted toward _Highlight.rgb by _Highlight.a),
-// - a held mode (_Held = 1): lit by a fixed light in view space instead of the room's lights (see Sticker.shader).
 Shader "StickerGame/Piece"
 {
     Properties
@@ -19,7 +18,6 @@ Shader "StickerGame/Piece"
         _Highlight ("Highlight (rgb, strength in a)", Color) = (1, 0.2, 0.15, 0)
         _Placed ("Placed (white edges)", Range(0, 1)) = 0
         _WoodOffset ("Wood offset along the strip (m)", Float) = 0
-        _Held ("Held (fixed view-space light)", Float) = 0
     }
 
     SubShader
@@ -39,7 +37,6 @@ Shader "StickerGame/Piece"
             half4 _Highlight;
             half _Placed;
             float _WoodOffset;
-            half _Held;
         CBUFFER_END
         ENDHLSL
 
@@ -151,9 +148,6 @@ Shader "StickerGame/Piece"
                 bool wood = input.wood > 0.5;
                 float3 normal = normalize(input.normalWS);
                 float3 view = GetWorldSpaceNormalizeViewDir(input.positionWS);
-                bool held = _Held > 0.5;
-                float3 n = held ? TransformWorldToViewDir(normal, true) : normal;
-                float3 v = held ? float3(0, 0, 1) : view;
 
                 half3 albedo;
                 half smoothness = _Smoothness, metallic = 0;
@@ -191,18 +185,7 @@ Shader "StickerGame/Piece"
                 surface.normalTS = half3(0, 0, 1);
                 surface.emission = emission;
 
-                half4 color;
-                if (held)
-                {
-                    // A soft key light from above left, toward the viewer, plus fill; a gentle highlight for smooth finishes.
-                    half3 key = normalize(half3(-0.45, 0.6, 0.65));
-                    half diffuse = 0.5 + 0.6 * saturate(dot(n, key));
-                    half3 halfway = normalize(key + v);
-                    half specular = pow(saturate(dot(n, halfway)), exp2(9.0 * smoothness + 1.0)) * smoothness * 0.3;
-                    color = half4(albedo * diffuse + specular + emission, 1);
-                }
-                else
-                    color = UniversalFragmentPBR(lighting, surface);
+                half4 color = UniversalFragmentPBR(lighting, surface);
                 color.a = 1;
                 return color;
             }
