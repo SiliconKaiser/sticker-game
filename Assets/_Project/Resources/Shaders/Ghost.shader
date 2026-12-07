@@ -1,5 +1,10 @@
-// The placement preview: the held piece's shape, see-through and tinted (white = sticks here, green = snaps,
-// red = can't go here). Drawn on top of everything so stickers on the wall can't hide it.
+// The placement preview: the held piece's slab where it would go, see-through and tinted (white = sticks here,
+// green = snaps, red = can't go here). Each ghost piece is drawn by three materials of this shader, in this order
+// (by their render queues, Materials.Ghost):
+// - depth: only the ghost's depth (ZWrite On, no colour), so the colour step shows just its nearest surface, a clean
+//   see-through solid instead of its sides and back showing through its front;
+// - colour: that surface, the front with the mural tinted, the wood plain tint shaded by its facing;
+// - x-ray (ZTest Greater): faintly, wherever something (a piece in the way) hides the ghost.
 Shader "StickerGame/Ghost"
 {
     Properties
@@ -7,7 +12,10 @@ Shader "StickerGame/Ghost"
         _BaseMap ("Base", 2D) = "white" {}
         _Tint ("Tint", Color) = (1, 1, 1, 0.5)
         _TintStrength ("Tint strength", Range(0, 1)) = 0.4
-        _Cutoff ("Alpha cutoff", Range(0, 1)) = 0.5
+        _Fade ("Alpha scale", Range(0, 1)) = 1
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("ZTest", Float) = 4
+        [Enum(Off, 0, On, 1)] _ZWrite ("ZWrite", Float) = 0
+        _ColorMask ("Colour mask", Float) = 15
     }
 
     SubShader
@@ -19,9 +27,10 @@ Shader "StickerGame/Ghost"
             Name "Ghost"
             Tags { "LightMode" = "UniversalForward" }
             Blend SrcAlpha OneMinusSrcAlpha
-            ZWrite Off
-            ZTest Always
-            Cull Off
+            ZWrite [_ZWrite]
+            ZTest [_ZTest]
+            ColorMask [_ColorMask]
+            Cull Back
 
             HLSLPROGRAM
             #pragma target 3.0
@@ -36,34 +45,52 @@ Shader "StickerGame/Ghost"
                 float4 _BaseMap_ST;
                 half4 _Tint;
                 half _TintStrength;
-                half _Cutoff;
+                half _Fade;
+                half _ZTest;
+                half _ZWrite;
+                half _ColorMask;
             CBUFFER_END
 
             struct Attributes
             {
                 float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
+                float2 surface : TEXCOORD1;
             };
 
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+                float3 positionWS : TEXCOORD2;
+                float wood : TEXCOORD3;
             };
 
             Varyings Vert(Attributes input)
             {
                 Varyings output;
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.wood = input.surface.x;
                 return output;
             }
 
             half4 Frag(Varyings input) : SV_Target
             {
-                half4 texel = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
-                clip(texel.a - _Cutoff);
-                return half4(lerp(texel.rgb, _Tint.rgb, _TintStrength), _Tint.a);
+                half3 color;
+                if (input.wood > 0.5)
+                {
+                    // Facing the eye: brighter; edge-on: darker, so the slab's sides read.
+                    half facing = abs(dot(normalize(input.normalWS), GetWorldSpaceNormalizeViewDir(input.positionWS)));
+                    color = _Tint.rgb * (0.55 + 0.45 * facing);
+                }
+                else
+                    color = lerp(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb, _Tint.rgb, _TintStrength);
+                return half4(color, _Tint.a * _Fade);
             }
             ENDHLSL
         }

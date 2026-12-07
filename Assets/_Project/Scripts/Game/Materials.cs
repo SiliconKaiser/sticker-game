@@ -11,13 +11,13 @@ namespace StickerGame.Game
         static Shader _sticker;
         static Shader _ghost;
         static Shader _sparkle;
-        static Shader _shadow;
+        static Shader _piece;
         static Shader _borderGlow;
 
         static Shader StickerShader => _sticker ??= Load("Shaders/Sticker");
         static Shader GhostShader => _ghost ??= Load("Shaders/Ghost");
         static Shader SparkleShader => _sparkle ??= Load("Shaders/Sparkle");
-        static Shader ShadowShader => _shadow ??= Load("Shaders/StickerShadow");
+        static Shader PieceShader => _piece ??= Load("Shaders/Piece");
         static Shader BorderGlowShader => _borderGlow ??= Load("Shaders/BorderGlow");
 
         static Shader Load(string path)
@@ -39,7 +39,17 @@ namespace StickerGame.Game
             return material;
         }
 
-        /// <summary>Every sticker has the same finish: matte paper with a slight sheen.</summary>
+        /// <summary>A wooden piece: the mural on its front, wood (its grain continuing along the strip) on its edges.</summary>
+        public static Material Piece(Texture2D texture, float woodOffsetMetres)
+        {
+            var material = new Material(PieceShader);
+            material.SetTexture("_BaseMap", texture);
+            material.SetFloat("_Smoothness", StickerSmoothness);
+            material.SetFloat("_WoodOffset", woodOffsetMetres);
+            return material;
+        }
+
+        /// <summary>A flat picture with the pieces' finish (a finished section's seamless overlay): matte, a slight sheen.</summary>
         public static Material Sticker(Texture2D texture)
         {
             var material = new Material(StickerShader);
@@ -49,14 +59,6 @@ namespace StickerGame.Game
         }
 
         const float StickerSmoothness = 0.3f;
-
-        /// <summary>A soft dark silhouette of a sticker's texture, for its shadow on the wall.</summary>
-        public static Material Shadow(Texture2D texture)
-        {
-            var material = new Material(ShadowShader);
-            material.SetTexture("_BaseMap", texture);
-            return material;
-        }
 
         /// <summary>Additive particles.</summary>
         public static Material Sparkle(Texture2D texture)
@@ -69,10 +71,18 @@ namespace StickerGame.Game
         /// <summary>Additive glow from a texture's alpha (a snap's shared border); colour and strength in _Color.</summary>
         public static Material BorderGlow() => new Material(BorderGlowShader);
 
-        public static Material Ghost(Texture2D texture)
+        /// <summary>The steps a ghost piece is drawn in, in order (see Ghost.shader).</summary>
+        public enum GhostStep { Depth, Colour, XRay }
+
+        public static Material Ghost(Texture2D texture, GhostStep step)
         {
             var material = new Material(GhostShader);
             material.SetTexture("_BaseMap", texture);
+            material.renderQueue = (int)RenderQueue.Transparent + 10 + (int)step;
+            material.SetFloat("_ZWrite", step == GhostStep.Depth ? 1f : 0f);
+            material.SetFloat("_ColorMask", step == GhostStep.Depth ? 0f : 15f);
+            material.SetFloat("_ZTest", (float)(step == GhostStep.XRay ? CompareFunction.Greater : CompareFunction.LessEqual));
+            material.SetFloat("_Fade", step == GhostStep.XRay ? 0.35f : 1f);
             return material;
         }
     }

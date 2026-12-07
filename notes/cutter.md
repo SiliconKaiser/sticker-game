@@ -44,7 +44,8 @@ arbitrary blobs.
 2. Cut it with the wall corners as barriers:
    `tools/cutter/regions.py local/mural/mural-v1-game.png --out-dir local/cutter/v4-game --walls 2620,5070,8170`
 3. Export: `tools/cutter/export.py local/mural/mural-v1-game.png local/cutter/v4-game/labels.png --walls south:262
-   west:245 north:310 east:245`, then `scripts/editor.sh compile`.
+   west:245 north:310 east:245`.
+4. Outlines: `tools/cutter/outlines.py south west north east`, then `scripts/editor.sh compile`.
 
 Per wall it writes `Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG, piece per pixel; the game cuts
 each sticker's texture along it) and `-cells.bytes` (owner per cell, for the core's rules). Crumbs the cutter leaves
@@ -52,6 +53,12 @@ at a corner are folded into a neighbour; a cell goes to the piece owning most of
 so every piece stays connected. The game joins pieces whose cells touch, so the export makes two pieces' cells touch
 exactly when they touch in the art (rounding can make cells meet at a four-way corner; one of them then goes to the
 third piece there) and fails if the two disagree. The room's size follows from the wall widths (`Room`).
+
+`outlines.py` reads the label maps back and writes `-outlines.bytes`: every piece's outline as a smooth polygon (and
+its triangles), for the game's 2 cm wooden pieces. The borders are traced along the pixel edges and split into chains
+between junctions (three pieces, or the mural's edge, meeting; and the mural's corners); each chain is smoothed and
+simplified once (within 0.45 px), and both pieces along it use the same points, so neighbours fit exactly and the
+outlines tile the wall (it checks that). About 150 points per piece.
 
 ## Edge-aware Voronoi (`cut.py`)
 

@@ -8,13 +8,15 @@ using Object = UnityEngine.Object;
 namespace StickerGame.Game
 {
     /// <summary>
-    /// The placement preview on the wall: the held item's shape where it would go. White = sticks here (not its spot),
-    /// pulsing green = snaps (its own spot, or onto pieces it belongs with), red = can't go here. A snap, also one that
-    /// something is in the way of, makes the outline it would share with the pieces it snaps to glow.
+    /// The placement preview on the wall: the held item's slabs, see-through, where they would go. White = sticks here
+    /// (not its spot), pulsing green = snaps (its own spot, or onto pieces it belongs with), red = can't go here. Where
+    /// a piece in the way hides it, it shows through faintly (Ghost.shader). A snap, also one that something is in the
+    /// way of, makes the outline it would share with the pieces it snaps to glow.
     /// </summary>
     public sealed class Ghost
     {
-        const float Lift = 0.004f;
+        /// <summary>Just off the wall, so its back doesn't fight the wall's surface.</summary>
+        const float Lift = 0.0005f;
         /// <summary>The border glow sits just in front of the ghost.</summary>
         const float GlowLift = 0.0006f;
         const int MaxCachedGlows = 64;
@@ -194,13 +196,18 @@ namespace StickerGame.Game
                 PieceArt art = views.Piece(pieceId).Art;
                 var go = new GameObject($"Ghost piece {pieceId}");
                 go.transform.SetParent(_content, false);
-                go.AddComponent<MeshFilter>().sharedMesh = art.Flat;
-                var material = Materials.Ghost(art.Texture);
+                go.AddComponent<MeshFilter>().sharedMesh = art.Solid;
                 var renderer = go.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial = material;
+                // One submesh drawn once per material, in their render queues' order: depth, colour, x-ray.
+                Material[] steps =
+                {
+                    Materials.Ghost(art.Texture, Materials.GhostStep.Depth), Materials.Ghost(art.Texture, Materials.GhostStep.Colour),
+                    Materials.Ghost(art.Texture, Materials.GhostStep.XRay)
+                };
+                renderer.sharedMaterials = steps;
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 _pieces.Add(go);
-                _materials.Add(material);
+                _materials.AddRange(steps);
 
                 var glow = new GameObject("Border glow");
                 glow.transform.SetParent(go.transform, false);

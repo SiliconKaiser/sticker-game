@@ -257,7 +257,7 @@ namespace StickerGame.Game
             foreach (Piece piece in _session.Pieces)
                 art[piece.Id] = PieceArt.Build(piece, _murals[piece.HomeWall], _cell);
 
-            _views = new StickerViews(_session, _room, art, _cell, _player.Controller);
+            _views = new StickerViews(_session, _level, _room, art, _cell, _player.Controller);
             foreach (Group group in _session.Groups.Where(g => g.State == GroupState.Correct).ToList())
                 _views.PoseOnWall(group.Id);
             Scatter();
@@ -294,8 +294,9 @@ namespace StickerGame.Game
             glow.SetTexture("_BaseMap", texture);
             Material[] materials =
             {
-                Materials.Ghost(texture), glow, Materials.Sparkle(texture), Materials.Shadow(texture),
-                Materials.Sticker(texture)
+                Materials.Ghost(texture, Materials.GhostStep.Depth), Materials.Ghost(texture, Materials.GhostStep.Colour),
+                Materials.Ghost(texture, Materials.GhostStep.XRay), glow, Materials.Sparkle(texture),
+                Materials.Sticker(texture), Materials.Piece(texture, 0f)
             };
             Mesh quad = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
             for (int i = 0; i < materials.Length; i++)
@@ -318,8 +319,7 @@ namespace StickerGame.Game
 
         /// <summary>
         /// Lays the loose pieces where the core scattered them, on the furniture or floor below each spot. A piece that
-        /// would overlap pieces already there rests on top of their colliders (each is 2 mm thick), so piles stack
-        /// like real stickers instead of sharing a plane.
+        /// would overlap pieces already there rests on top of their colliders, so piles stack.
         /// </summary>
         void Scatter()
         {
@@ -335,17 +335,17 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Lays a group flat on a surface at height y; if it would overlap stickers already lying there, it rests on top
-        /// of them instead (each is 2 mm thick), so it never shares their depth and flickers.
+        /// Lays a group flat on a surface at height y; if it would overlap pieces already lying there, it rests on top
+        /// of them instead.
         /// </summary>
         void LayOnPile(int group, float x, float z, float y, float yaw)
         {
             const float gap = 0.0002f;
-            _views.LayFlat(group, new Vector3(x, y + StickerViews.HalfThickness + gap, z), yaw);
+            _views.LayFlat(group, new Vector3(x, y + PieceArt.Thickness + gap, z), yaw);
             Physics.SyncTransforms();
             float top = _views.TopOfStickersUnder(group, y);
             if (top > y)
-                _views.LayFlat(group, new Vector3(x, top + StickerViews.HalfThickness + gap, z), yaw);
+                _views.LayFlat(group, new Vector3(x, top + PieceArt.Thickness + gap, z), yaw);
             Physics.SyncTransforms();
         }
 
@@ -745,7 +745,7 @@ namespace StickerGame.Game
 
             _session = Session.Create(_config, _level, _room.Areas, LevelSeed, _scatterSeed,
                 _room.ScatterAreas.Select(a => a.WeightCm2).ToArray());
-            _views = new StickerViews(_session, _room, _art, _cell, _player.Controller);
+            _views = new StickerViews(_session, _level, _room, _art, _cell, _player.Controller);
             foreach (Group group in _session.Groups.Where(g => g.State == GroupState.Correct).ToList())
                 _views.PoseOnWall(group.Id);
             Scatter();
@@ -795,7 +795,7 @@ namespace StickerGame.Game
                 {
                     Group group = _session.GroupOfPiece(piece.PieceId);
                     if (group.IsOnWall)
-                        return WallTarget(group.Wall, hit.point, hit.normal);
+                        return WallTarget(group.Wall, OnPicture(group.Wall, eye, hit.point), hit.normal);
                     if (group.State != GroupState.Loose)
                         continue;
                     Vector3 local = piece.transform.InverseTransformPoint(hit.point);
@@ -810,7 +810,7 @@ namespace StickerGame.Game
                 if (hit.collider.isTrigger)
                     continue;
                 if (hit.collider.TryGetComponent(out WallSurface wall))
-                    return WallTarget(wall.Wall, hit.point, hit.normal);
+                    return WallTarget(wall.Wall, OnPicture(wall.Wall, eye, hit.point), hit.normal);
                 if (hit.collider.TryGetComponent(out PastWallEdge _) && NearestWall(hit.point, out int near, out Vector3 onWall))
                     return WallTarget(near, onWall, -_room.WallFrames[near].forward);
                 return new Target
@@ -823,6 +823,17 @@ namespace StickerGame.Game
                 };
             }
             return new Target { Kind = TargetKind.None, Group = -1 };
+        }
+
+        /// <summary>
+        /// Where the eye's ray meets a wall's picture plane (the pieces' fronts, PieceArt.Thickness in front of the wall),
+        /// so aiming at the bare wall or at a piece's edge picks the spot on the picture that is seen there.
+        /// </summary>
+        Vector3 OnPicture(int wall, Transform eye, Vector3 hit)
+        {
+            Transform frame = _room.WallFrames[wall];
+            var plane = new Plane(frame.forward, frame.position);
+            return plane.Raycast(new Ray(eye.position, eye.forward), out float distance) ? eye.position + eye.forward * distance : hit;
         }
 
         /// <summary>
@@ -1044,8 +1055,6 @@ namespace StickerGame.Game
         {
             _reveals.Add(SectionReveal.Begin(section, _session, _murals, _room, _cell, _sparkles, materials =>
             {
-                foreach (Piece piece in _session.Pieces.Where(p => p.Section == section))
-                    _views.Piece(piece.Id).Renderer.enabled = false;
                 foreach (Material material in materials)
                     _glow.Add(material, 0f, 1.4f, 0.45f);
             }));

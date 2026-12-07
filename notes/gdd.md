@@ -56,12 +56,10 @@ No failure, no timer, no score, no pressure.
   (a wall's end, the free wall's top or bottom), the sticker is moved back just far enough to touch that edge, so you
   can keep looking up (even at the ceiling) and still stick it at the top. Only the outer rectangle does this;
   furniture, the window and other stickers still just block.
-- **Correct placement** is permanent: the piece is flush with the wall and can't be removed.
-- **Misplaced** pieces **curl up at their tips** (not flush), signalling they're wrong. They can be peeled off and
-  moved again. The curl runs along the piece's (or group's) long axis: flat in the middle, then from a peel front
-  the flap bends up ever more steeply, to about **85°** off the wall at each tip (angle ∝ (distance past the front)^1.3;
-  the flap is the outer 75% of each half-length, at most 8 cm, so a piece lifts from close to its middle while long
-  groups lift only their ends; a 14 cm piece's tips rise about 3 cm).
+- **Correct placement** is permanent: the piece can't be removed, and its **edges turn gold**.
+- **Misplaced** pieces sit against the wall just like correct ones, but their edges stay **plain wood** (as on the
+  floor and in the hand); they can be taken off and moved again. Seen straight on, the two look alike; the gold shows
+  on the edges seen at an angle.
 
 ### Snap hint
 
@@ -113,7 +111,11 @@ too big).
   amber). Only Drop or a click on free floor puts one down.
 - **Scattered** over the furniture and the whole floor, up to about 16 cm from the walls. Anything set down on the
   floor or a table rests on top of stickers it would overlap, as at the start.
-- **Stickers are 2 mm thick** physically (the art in the middle), so loose ones never sit exactly on the floor.
+- **Pieces are 2 cm thick wood**, cut along their outlines: the mural on the front, wood on the edges and back.
+  The wood's grain runs up the mural, as if every piece were cut from one panel of vertical planks: a piece's top and
+  bottom edges show **end grain** (darker, ring arcs and pores), its left and right edges **long grain** (stripes
+  along the edge), slanted edges a mix. So an edge hints at a held piece's rotation (upright or on its side, though
+  not which way up). Loose pieces pile up on the floor; one that comes to rest face down hops over.
 - **Picking up keeps the turn you see:** a piece comes into the hand at the 90° step closest to how it looked on
   screen as it lay, so it doesn't spin round on the way up.
 - The view turns up and down as far as **straight down / straight up** (±90°).
@@ -186,25 +188,29 @@ Undecided; Fabian is investigating tools.
 
 Goal: prove the core loop and get real numbers for pacing.
 
-- **One room, a restorer's workroom**, about 6.2 × 4.9 m and 3.8 m tall: warm plaster walls, plank floor, a dark wood
-  skirting and a dado rail right under the band, a painted crown moulding, the door in the south wall, two arched
+- **One room, a restorer's workroom**, about 6.2 × 4.9 m (the pictures' box; the walls stand 2 cm outside it, behind
+  the pieces) and 3.8 m tall: warm plaster walls, plank floor, a dark wood skirting, a painted crown moulding, the
+  door in the south wall in a wooden frame as deep as a piece, two arched
   windows above the band on the north wall (equal wall either side of and between them). A work table in the middle
   (clear of the walls), painted slate green-blue so it stands out from the warm floor and walls, and two drop cloths
   on the floor. The corners stay clear (no props in the way). Low afternoon sun through the windows and soft daylight fill, baked; a colour
   grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
-- **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m (room 2.7 m tall), running around all four walls from the door and
-  continuing around the corners and reaching right into them; no piece crosses a corner. The dado rail marks its
-  bottom edge; the band itself is freshly painted, lighter and smoother than the plaster around it, so its top edge
-  shows too.
+- **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m, running around all four walls from the door
+  frame to the south-east corner, continuing around the corners; no piece crosses a corner. A **wooden frame** (one
+  trim wood) holds the band: the dado rail under it, whose flat top the bottom row rests on; a matching top rail over
+  it; and a 2 × 2 cm rail in every corner between them, so the pictures on two walls meet flush at its edge. The band
+  itself is freshly painted, lighter and smoother than the plaster around it. Misplaced pieces can still go on the
+  free wall above and below the band.
 - About **400 pieces** in total, cut as above, ~5% anchors.
 - Pieces scattered on the **floor and surfaces** (the floor with its drop cloths, and the table) only.
-- One finish for every sticker: matte paper with a slight sheen.
-- Full verb set and controls above, group snapping, red blocked hint, misplaced stickers clearly
-  unstuck (tip peeling up to 4 cm off the wall, soft shadow on the wall), correct ones flat.
+- One finish for every piece's front: matte with a slight sheen.
+- Full verb set and controls above, group snapping, red blocked hint, correct pieces' edges gold.
+- **The ghost** (where a held item would go) is a see-through copy of its slabs; where a piece in the way hides it,
+  it shows through faintly.
 - **Sections:** the strip is split into 10 horizontal sections along its scenes (Octopus cave … Northern lights,
   `Levels.MuralRoom`), ~40 pieces each; a piece belongs to the section its centre is in, so section borders follow
   piece outlines, and a section may run around a corner. Each section has at least one pre-solved piece. While a section is being worked on its seams show
-  (a thin gap with a darker cut edge, so placed pieces still read as pieces); when its last piece goes in, a
+  (the cuts between placed pieces); when its last piece goes in, a
   golden front sweeps out from its middle with sparkles and leaves one seamless picture.
 - **No saving**; every session is a fresh scatter.
 - Placeholder art.

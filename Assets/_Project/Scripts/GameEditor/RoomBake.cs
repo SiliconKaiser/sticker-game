@@ -118,100 +118,106 @@ namespace StickerGame.GameEditor
         // ---------- surfaces ----------
 
         /// <summary>
-        /// The walls: plaster, but for the mural band (each wall's band from its frame), which is painted (BandPaint).
-        /// The band's own piece of wall is left out of the plaster, so the two never overlap.
+        /// The walls (Room.PieceThickness outside the picture's box): plaster, but for the mural band, which is painted
+        /// (BandPaint) along each whole wall. The band's own strip of wall is left out of the plaster, so the two never
+        /// overlap.
         /// </summary>
         static void BuildSurfaces(Look look, Room room, WallSpec[] walls, float cell)
         {
-            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom;
-            float bandTop = B + walls[0].Height * cell;
-            foreach (WallSpec wall in walls)
-                if (!Mathf.Approximately(B + wall.Height * cell, bandTop))
-                    throw new InvalidOperationException($"{wall.Name}'s band isn't as tall as {walls[0].Name}'s.");
-            // How far each band runs along its wall (south: from the west corner; west: from the south corner; north:
-            // from the west corner; east: from the north corner).
-            float south = walls[0].Width * cell, west = walls[1].Width * cell, north = walls[2].Width * cell, east = walls[3].Width * cell;
+            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom, bandTop = room.BandTop;
+            const float P = Room.PieceThickness;
+            float xw = -P, xe = W + P, zs = -P, zn = D + P;
+            float south = walls[0].Width * cell;
 
             var plaster = new MeshBuilder(PlasterTile);
             var band = new MeshBuilder(PlasterTile);
-            // West (x = 0) and east (x = W): plaster below and above the band, and beside it if it stops short.
+            // West and east: plaster below and above the band.
             foreach ((float y0, float y1) in new[] { (0f, B), (bandTop, H) })
             {
-                plaster.Quad(new Vector3(0, y0, 0), new Vector3(0, y0, D), new Vector3(0, y1, D), new Vector3(0, y1, 0), Vector3.right);
-                plaster.Quad(new Vector3(W, y0, 0), new Vector3(W, y0, D), new Vector3(W, y1, D), new Vector3(W, y1, 0), Vector3.left);
+                plaster.Quad(new Vector3(xw, y0, zs), new Vector3(xw, y0, zn), new Vector3(xw, y1, zn), new Vector3(xw, y1, zs), Vector3.right);
+                plaster.Quad(new Vector3(xe, y0, zs), new Vector3(xe, y0, zn), new Vector3(xe, y1, zn), new Vector3(xe, y1, zs), Vector3.left);
             }
-            if (D - west > 0.001f)
-                plaster.Quad(new Vector3(0, B, west), new Vector3(0, B, D), new Vector3(0, bandTop, D), new Vector3(0, bandTop, west), Vector3.right);
-            if (D - east > 0.001f)
-                plaster.Quad(new Vector3(W, B, 0), new Vector3(W, B, D - east), new Vector3(W, bandTop, D - east), new Vector3(W, bandTop, 0), Vector3.left);
-            band.Quad(new Vector3(0, B, 0), new Vector3(0, B, west), new Vector3(0, bandTop, west), new Vector3(0, bandTop, 0), Vector3.right);
-            band.Quad(new Vector3(W, B, D - east), new Vector3(W, B, D), new Vector3(W, bandTop, D), new Vector3(W, bandTop, D - east), Vector3.left);
-            // South, around the door; its band runs from the west corner towards the door.
-            plaster.Rect(0f, room.DoorLeft, 0f, B, 0f, Vector3.forward);
-            plaster.Rect(0f, room.DoorLeft, bandTop, H, 0f, Vector3.forward);
-            plaster.Rect(south, room.DoorLeft, B, bandTop, 0f, Vector3.forward);
-            band.Rect(0f, south, B, bandTop, 0f, Vector3.forward);
-            plaster.Rect(room.DoorRight, W, 0f, H, 0f, Vector3.forward);
-            plaster.Rect(room.DoorLeft, room.DoorRight, Room.DoorTop, H, 0f, Vector3.forward);
+            band.Quad(new Vector3(xw, B, zs), new Vector3(xw, B, zn), new Vector3(xw, bandTop, zn), new Vector3(xw, bandTop, zs), Vector3.right);
+            band.Quad(new Vector3(xe, B, zs), new Vector3(xe, B, zn), new Vector3(xe, bandTop, zn), new Vector3(xe, bandTop, zs), Vector3.left);
+            // South, around the door; its band runs from the west corner to the door frame.
+            plaster.Rect(xw, room.DoorLeft, 0f, B, zs, Vector3.forward);
+            plaster.Rect(xw, room.DoorLeft, bandTop, H, zs, Vector3.forward);
+            plaster.Rect(south, room.DoorLeft, B, bandTop, zs, Vector3.forward);
+            band.Rect(xw, south, B, bandTop, zs, Vector3.forward);
+            plaster.Rect(room.DoorRight, xe, 0f, H, zs, Vector3.forward);
+            plaster.Rect(room.DoorLeft, room.DoorRight, Room.DoorTop, H, zs, Vector3.forward);
             // North, around the two arched windows (above the band); their openings' sides, sills and arches.
             float r = Room.WindowWidth / 2;
-            plaster.Rect(0f, W, 0f, B, D, Vector3.back);
-            plaster.Rect(north, W, B, bandTop, D, Vector3.back);
-            plaster.Rect(0f, W, bandTop, Room.WindowSill, D, Vector3.back);
-            band.Rect(0f, north, B, bandTop, D, Vector3.back);
-            plaster.Rect(0f, W, Room.WindowTop, H, D, Vector3.back);
-            float from = 0f;
+            plaster.Rect(xw, xe, 0f, B, zn, Vector3.back);
+            plaster.Rect(xw, xe, bandTop, Room.WindowSill, zn, Vector3.back);
+            band.Rect(xw, xe, B, bandTop, zn, Vector3.back);
+            plaster.Rect(xw, xe, Room.WindowTop, H, zn, Vector3.back);
+            float from = xw;
             foreach (float c in room.WindowCenters)
             {
-                plaster.Rect(from, c - r, Room.WindowSill, Room.WindowTop, D, Vector3.back);
+                plaster.Rect(from, c - r, Room.WindowSill, Room.WindowTop, zn, Vector3.back);
                 from = c + r;
                 Arch arch = new Arch(c, r);
                 // Above the arc, up to the opening's top: thin vertical strips.
                 for (int i = 0; i < Arch.Steps; i++)
                 {
-                    Vector3 a = arch.Point(i, D), b = arch.Point(i + 1, D);
-                    plaster.Quad(a, b, new Vector3(b.x, Room.WindowTop, D), new Vector3(a.x, Room.WindowTop, D), Vector3.back);
+                    Vector3 a = arch.Point(i, zn), b = arch.Point(i + 1, zn);
+                    plaster.Quad(a, b, new Vector3(b.x, Room.WindowTop, zn), new Vector3(a.x, Room.WindowTop, zn), Vector3.back);
                 }
-                float back = D + Room.Thickness;
-                plaster.Quad(new Vector3(c - r, Room.WindowSill, D), new Vector3(c + r, Room.WindowSill, D),
+                float back = zn + Room.Thickness;
+                plaster.Quad(new Vector3(c - r, Room.WindowSill, zn), new Vector3(c + r, Room.WindowSill, zn),
                     new Vector3(c + r, Room.WindowSill, back), new Vector3(c - r, Room.WindowSill, back), Vector3.up);
-                plaster.Quad(new Vector3(c - r, Room.WindowSill, D), new Vector3(c - r, Room.WindowSpring, D),
+                plaster.Quad(new Vector3(c - r, Room.WindowSill, zn), new Vector3(c - r, Room.WindowSpring, zn),
                     new Vector3(c - r, Room.WindowSpring, back), new Vector3(c - r, Room.WindowSill, back), Vector3.right);
-                plaster.Quad(new Vector3(c + r, Room.WindowSill, D), new Vector3(c + r, Room.WindowSpring, D),
+                plaster.Quad(new Vector3(c + r, Room.WindowSill, zn), new Vector3(c + r, Room.WindowSpring, zn),
                     new Vector3(c + r, Room.WindowSpring, back), new Vector3(c + r, Room.WindowSill, back), Vector3.left);
                 for (int i = 0; i < Arch.Steps; i++)
-                    plaster.SmoothQuad(arch.Point(i, D), arch.Point(i + 1, D), arch.Point(i + 1, back), arch.Point(i, back),
+                    plaster.SmoothQuad(arch.Point(i, zn), arch.Point(i + 1, zn), arch.Point(i + 1, back), arch.Point(i, back),
                         arch.Inward(i), arch.Inward(i + 1), arch.Inward(i + 1), arch.Inward(i));
             }
-            plaster.Rect(from, W, Room.WindowSill, Room.WindowTop, D, Vector3.back);
+            plaster.Rect(from, xe, Room.WindowSill, Room.WindowTop, zn, Vector3.back);
             look.Add("Walls", plaster, look.Textured("Plaster", "plaster", 0.05f));
             look.Add("Mural band", band, look.PaintedSurface("Band paint", BandPaint.linear, "plaster", BandTexture));
 
             var floor = new MeshBuilder(FloorTile);
-            floor.Quad(new Vector3(0, 0, 0), new Vector3(W, 0, 0), new Vector3(W, 0, D), new Vector3(0, 0, D), Vector3.up);
+            floor.Quad(new Vector3(xw, 0, zs), new Vector3(xe, 0, zs), new Vector3(xe, 0, zn), new Vector3(xw, 0, zn), Vector3.up);
             look.Add("Floor", floor, look.Textured("Floor", "floor", 0.35f));
             var ceiling = new MeshBuilder(CeilingTile);
-            ceiling.Quad(new Vector3(0, H, 0), new Vector3(W, H, 0), new Vector3(W, H, D), new Vector3(0, H, D), Vector3.down);
+            ceiling.Quad(new Vector3(xw, H, zs), new Vector3(xe, H, zs), new Vector3(xe, H, zn), new Vector3(xw, H, zn), Vector3.down);
             look.Add("Ceiling", ceiling, look.Textured("Ceiling", "ceiling", 0.05f));
         }
 
+        /// <summary>
+        /// The skirting, the crown, and the band's wooden frame (all one trim wood, like the door frame): the dado rail
+        /// under the band, its flat top the ledge the bottom row of pieces rests on; the top rail over it, the same
+        /// profile upside down; and a rail filling every corner between them, Room.PieceThickness square, where the
+        /// pictures on two walls meet.
+        /// </summary>
         static void BuildMouldings(Look look, Room room)
         {
-            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom;
-            // Wall runs (start, end on the floor plane, normal into the room); the door breaks the lower ones.
-            var south = (new Vector3(room.DoorLeft - 0.07f, 0, 0), Vector3.zero, Vector3.forward);
-            var west = (Vector3.zero, new Vector3(0, 0, D), Vector3.right);
-            var north = (new Vector3(0, 0, D), new Vector3(W, 0, D), Vector3.back);
-            var east = (new Vector3(W, 0, D), new Vector3(W, 0, 0), Vector3.left);
-            var southFull = (new Vector3(W, 0, 0), Vector3.zero, Vector3.forward);
+            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom, T = room.BandTop;
+            const float P = Room.PieceThickness;
+            float xw = -P, xe = W + P, zs = -P, zn = D + P;
+            // Wall runs (start, end on the floor plane, normal into the room); the door frame breaks the lower ones.
+            var south = (new Vector3(room.SouthMuralEnd, 0, zs), new Vector3(xw, 0, zs), Vector3.forward);
+            var west = (new Vector3(xw, 0, zs), new Vector3(xw, 0, zn), Vector3.right);
+            var north = (new Vector3(xw, 0, zn), new Vector3(xe, 0, zn), Vector3.back);
+            var east = (new Vector3(xe, 0, zn), new Vector3(xe, 0, zs), Vector3.left);
+            var southFull = (new Vector3(xe, 0, zs), new Vector3(xw, 0, zs), Vector3.forward);
             var broken = new[] { south, west, north, east };
             var closed = new[] { west, north, east, southFull };
 
             var wood = new MeshBuilder(1f);
             wood.Sweep(broken, new[] { (0f, 0f), (0.02f, 0f), (0.02f, 0.15f), (0.012f, 0.165f), (0.01f, Room.SkirtingHeight), (0f, Room.SkirtingHeight) });
+            // The rail's profile from its outer edge (h = 0) to the band's edge (h = RailHeight); its flat face along the
+            // band is deeper than a piece.
+            var rail = new[] { (0f, 0f), (0.018f, 0.005f), (0.03f, 0.025f), (Room.RailDepth, 0.07f), (0.03f, 0.09f), (0.024f, Room.RailHeight), (0f, Room.RailHeight) };
             float rb = B - Room.RailHeight;
-            wood.Sweep(broken, new[] { (0f, rb), (0.018f, rb + 0.005f), (0.03f, rb + 0.025f), (0.032f, rb + 0.07f), (0.026f, rb + 0.092f), (0.012f, B + 0.002f), (0f, B + 0.002f) });
-            look.Add("Skirting and rail", wood, look.Plain("Trim wood", new Color(0.30f, 0.17f, 0.08f), 0.45f));
+            wood.Sweep(broken, rail.Select(p => (p.Item1, rb + p.Item2)).ToArray());
+            wood.Sweep(broken, rail.Select(p => (p.Item1, T + Room.RailHeight - p.Item2)).Reverse().ToArray());
+            foreach ((float x, float z) in new[] { (xw, zs), (xw, D), (W, D), (W, zs) })
+                wood.Box(new Vector3(x, B, z), new Vector3(x + P, T, z + P));
+            look.Add("Skirting and rails", wood, look.Plain("Trim wood", new Color(0.30f, 0.17f, 0.08f), 0.45f));
 
             var crown = new MeshBuilder(1f);
             crown.Sweep(closed, new[] { (0f, H - 0.17f), (0.02f, H - 0.16f), (0.03f, H - 0.13f), (0.06f, H - 0.09f), (0.1f, H - 0.05f), (0.13f, H - 0.03f), (0.15f, H - 0.02f), (0.15f, H) }); // no top face: it would lie in the ceiling
@@ -220,7 +226,7 @@ namespace StickerGame.GameEditor
 
         static void BuildWindows(Look look, Room room)
         {
-            float D = room.Depth, r = Room.WindowWidth / 2, sill = Room.WindowSill, spring = Room.WindowSpring;
+            float D = room.Depth + Room.PieceThickness, r = Room.WindowWidth / 2, sill = Room.WindowSill, spring = Room.WindowSpring;
             float f0 = D + 0.09f, f1 = D + 0.15f; // the frame sits in the middle of the wall's thickness
             const float bar = 0.05f;
             var paint = new MeshBuilder(1f);
@@ -250,24 +256,29 @@ namespace StickerGame.GameEditor
             look.Add("Sky", sky, look.Unlit("Sky", SkyColor * 1.4f), lightmapped: false);
         }
 
+        /// <summary>
+        /// The door, set into the south wall, and its frame: Room.DoorCasing wide and Room.PieceThickness deep, flush with
+        /// the picture; the south mural starts at its side.
+        /// </summary>
         static void BuildDoor(Look look, Room room)
         {
-            float l = room.DoorLeft, r = room.DoorRight, top = Room.DoorTop;
+            float l = room.DoorLeft, r = room.DoorRight, top = Room.DoorTop, c = Room.DoorCasing;
+            float z = -Room.PieceThickness; // the wall
             var door = new MeshBuilder(1f);
-            door.Box(new Vector3(l, 0, -0.06f), new Vector3(r, top, -0.02f));
+            door.Box(new Vector3(l, 0, z - 0.06f), new Vector3(r, top, z - 0.02f));
             look.Add("Door", door, look.Plain("Door wood", new Color(0.36f, 0.22f, 0.11f), 0.5f));
             var trim = new MeshBuilder(1f);
-            trim.Box(new Vector3(l - 0.07f, 0, -0.01f), new Vector3(l, top + 0.07f, 0.025f));
-            trim.Box(new Vector3(r, 0, -0.01f), new Vector3(r + 0.06f, top + 0.07f, 0.025f));
-            trim.Box(new Vector3(l - 0.07f, top, -0.01f), new Vector3(r + 0.06f, top + 0.07f, 0.025f));
-            trim.Box(new Vector3(l, 0, -0.06f), new Vector3(l + 0.005f, top, 0f)); // jambs
-            trim.Box(new Vector3(r - 0.005f, 0, -0.06f), new Vector3(r, top, 0f));
-            trim.Box(new Vector3(l, top - 0.005f, -0.06f), new Vector3(r, top, 0f));
-            foreach ((float z0, float z1) in new[] { (0.25f, 0.95f), (1.15f, 1.85f) })
-                trim.Box(new Vector3(l + 0.12f, z0, -0.025f), new Vector3(r - 0.12f, z1, -0.015f));
+            trim.Box(new Vector3(l - c, 0, z), new Vector3(l, top + c, 0f));
+            trim.Box(new Vector3(r, 0, z), new Vector3(r + c, top + c, 0f));
+            trim.Box(new Vector3(l, top, z), new Vector3(r, top + c, 0f));
+            trim.Box(new Vector3(l, 0, z - 0.06f), new Vector3(l + 0.005f, top, z)); // jambs
+            trim.Box(new Vector3(r - 0.005f, 0, z - 0.06f), new Vector3(r, top, z));
+            trim.Box(new Vector3(l, top - 0.005f, z - 0.06f), new Vector3(r, top, z));
+            foreach ((float y0, float y1) in new[] { (0.25f, 0.95f), (1.15f, 1.85f) })
+                trim.Box(new Vector3(l + 0.12f, y0, z - 0.025f), new Vector3(r - 0.12f, y1, z - 0.015f));
             look.Add("Door frame", trim, look.Material("Trim wood"));
             var handle = new MeshBuilder(1f);
-            handle.Box(new Vector3(l + 0.06f, 0.98f, -0.02f), new Vector3(l + 0.17f, 1.01f, 0.03f));
+            handle.Box(new Vector3(l + 0.06f, 0.98f, z - 0.02f), new Vector3(l + 0.17f, 1.01f, z + 0.03f));
             look.Add("Door handle", handle, look.Plain("Brass", new Color(0.75f, 0.55f, 0.2f), 0.7f, metallic: 0.9f));
         }
 

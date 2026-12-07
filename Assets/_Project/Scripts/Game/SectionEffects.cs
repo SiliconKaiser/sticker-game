@@ -15,7 +15,7 @@ namespace StickerGame.Game
     public sealed class SectionReveal : MonoBehaviour
     {
         const float Duration = 2.6f;
-        /// <summary>In front of correct pieces (0.8 mm), behind misplaced ones (1.5 mm).</summary>
+        /// <summary>Just in front of the pieces' fronts.</summary>
         const float Lift = 0.0011f;
         /// <summary>How far the shader's noise can push the front back (Sticker.shader, RevealAt), plus a margin.</summary>
         const float NoiseReach = 0.14f;

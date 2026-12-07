@@ -7,7 +7,9 @@ namespace StickerGame.Game
 {
     /// <summary>
     /// A wall's art, readable: its image and its label map (which piece every pixel belongs to), both a whole number of
-    /// pixels per cell, row 0 at the bottom like the cell grid.
+    /// pixels per cell, row 0 at the bottom like the cell grid; and every piece's outline (tools/cutter/outlines.py): a
+    /// polygon in cells, counter-clockwise seen from the room, and triangles covering it. Neighbours' outlines share
+    /// their border's points exactly.
     /// </summary>
     public sealed class MuralArt
     {
@@ -15,9 +17,12 @@ namespace StickerGame.Game
         readonly Color32[] _pixels;
         readonly int[] _labels;
         readonly int _width, _height;
+        readonly Vector2[][] _outlines;
+        readonly int[][] _triangles;
 
         public MuralArt(WallSpec wall)
         {
+            (_outlines, _triangles) = LoadOutlines(wall);
             Texture2D image = Load(wall.Art + "-image");
             Texture2D labels = Load(wall.Art + "-labels");
             _width = image.width;
@@ -45,6 +50,35 @@ namespace StickerGame.Game
             UnityEngine.Object.Destroy(labels);
         }
 
+        static (Vector2[][], int[][]) LoadOutlines(WallSpec wall)
+        {
+            string resource = wall.Art + "-outlines";
+            var asset = Resources.Load<TextAsset>(resource);
+            if (asset == null)
+                throw new InvalidOperationException($"Missing Resources/{resource}.bytes (tools/cutter/outlines.py).");
+            using var reader = new System.IO.BinaryReader(new System.IO.MemoryStream(asset.bytes));
+            if (new string(reader.ReadChars(4)) != "STKO")
+                throw new InvalidOperationException($"Resources/{resource}.bytes isn't an outline file.");
+            int count = reader.ReadInt32();
+            if (count != wall.PieceCount)
+                throw new InvalidOperationException($"{wall.Name}: {count} outlines for {wall.PieceCount} pieces.");
+            var outlines = new Vector2[count][];
+            var triangles = new int[count][];
+            for (int p = 0; p < count; p++)
+            {
+                int n = reader.ReadInt32();
+                outlines[p] = new Vector2[n];
+                for (int i = 0; i < n; i++)
+                    outlines[p][i] = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+                int t = reader.ReadInt32();
+                triangles[p] = new int[3 * t];
+                for (int i = 0; i < 3 * t; i++)
+                    triangles[p][i] = reader.ReadUInt16();
+            }
+            Resources.UnloadAsset(asset);
+            return (outlines, triangles);
+        }
+
         static Texture2D Load(string resource)
         {
             var bytes = Resources.Load<TextAsset>(resource);
@@ -57,69 +91,69 @@ namespace StickerGame.Game
             return texture;
         }
 
+        public int Width => _width;
+        public int Height => _height;
         public bool InBounds(int px, int py) => px >= 0 && py >= 0 && px < _width && py < _height;
         public Color32 Pixel(int px, int py) => _pixels[py * _width + px];
         /// <summary>The piece (index within the wall) a pixel belongs to; −1 off the mural.</summary>
         public int Label(int px, int py) => InBounds(px, py) ? _labels[py * _width + px] : -1;
+        /// <summary>A piece's outline (index within the wall), in cells.</summary>
+        public Vector2[] Outline(int piece) => _outlines[piece];
+        /// <summary>Triangles (outline point indices, counter-clockwise seen from the room) covering a piece's outline.</summary>
+        public int[] OutlineTriangles(int piece) => _triangles[piece];
     }
 
     /// <summary>
-    /// A piece's texture and flat mesh. Both live in mural space (meters, wall cell (0, 0) at the origin, the sticker
-    /// facing −z), so placing a piece is just positioning its group. Curled meshes (misplaced stickers) depend on the
-    /// whole group, so they are built per group (<see cref="Curl"/>).
+    /// A piece's texture and meshes, in mural space (meters, wall cell (0, 0) at the origin, its front, the picture, at
+    /// z = 0 facing −z, its back at z = Thickness), so placing a piece is just positioning its group. The piece is a
+    /// slab of wood cut along its outline: the mural on the front, wood on the sides and back. Its sides tell the
+    /// slab's wood from its front by the mesh's second UV (x = 1 on wood), and Piece.shader draws the wood's grain from
+    /// the positions, so the grain runs up the mural.
     /// </summary>
     public sealed class PieceArt
     {
-        /// <summary>
-        /// Edge pixels with at most this share of their 3×3 neighbourhood in the piece are clear; it pulls the edge in by
-        /// a little over half a pixel, so neighbours show a thin seam (until their section is finished and goes seamless).
-        /// </summary>
-        const float EdgeShareHidden = 0.5f;
-        /// <summary>How dark the outermost pixel ring along a cut is: the cut edge catches a little shadow.</summary>
-        const float EdgeShade = 0.62f;
+        public const float Thickness = Room.PieceThickness;
+        /// <summary>Where the side's facets turn less than this (degrees), the side is shaded smooth.</summary>
+        const float SmoothSideDegrees = 40f;
         /// <summary>A snap's shared-border glow: a Gaussian falloff (in label-map pixels, 2 mm each) to either side.</summary>
         const float GlowSigmaPixels = 1.9f;
         const int GlowReachPixels = 6;
 
+        /// <summary>The mural around the piece, a cell's margin all round; its outline cuts it.</summary>
         public readonly Texture2D Texture;
-        /// <summary>A single quad: correct pieces, loose ones and the one in the hand.</summary>
+        /// <summary>The slab: front, sides and back.</summary>
+        public readonly Mesh Solid;
+        /// <summary>A quad over the texture, on the front (the snap's border glow).</summary>
         public readonly Mesh Flat;
         /// <summary>The texture quad's lower-left corner and size, in mural meters.</summary>
         public readonly Vector2 QuadMin;
         public readonly Vector2 QuadSize;
-        /// <summary>The piece's cell bounds, in mural meters (for colliders).</summary>
-        public readonly Vector2 BoundsMin;
-        public readonly Vector2 BoundsMax;
-        readonly byte[] _alpha;
+        /// <summary>Rectangles covering the piece's cells exactly, in mural meters (its colliders).</summary>
+        public readonly Rect[] Boxes;
+        readonly bool[] _own;
         readonly int _pixelWidth, _pixelHeight;
 
-        PieceArt(Texture2D texture, byte[] alpha, Vector2 quadMin, Vector2 quadSize, Vector2 boundsMin, Vector2 boundsMax,
-            Mesh flat)
+        PieceArt(Texture2D texture, bool[] own, Vector2 quadMin, Vector2 quadSize, Rect[] boxes, Mesh solid, Mesh flat)
         {
             Texture = texture;
-            _alpha = alpha;
+            _own = own;
             _pixelWidth = texture.width;
             _pixelHeight = texture.height;
             QuadMin = quadMin;
             QuadSize = quadSize;
-            BoundsMin = boundsMin;
-            BoundsMax = boundsMax;
+            Boxes = boxes;
+            Solid = solid;
             Flat = flat;
         }
 
-        /// <summary>Whether a point in mural meters is on the sticker (not on the transparent margin).</summary>
+        /// <summary>Whether a point in mural meters is on the piece (its label-map pixels).</summary>
         public bool IsOpaqueAt(Vector2 muralMeters)
         {
             int px = Mathf.FloorToInt((muralMeters.x - QuadMin.x) / QuadSize.x * _pixelWidth);
             int py = Mathf.FloorToInt((muralMeters.y - QuadMin.y) / QuadSize.y * _pixelHeight);
-            return px >= 0 && py >= 0 && px < _pixelWidth && py < _pixelHeight && _alpha[py * _pixelWidth + px] > 127;
+            return px >= 0 && py >= 0 && px < _pixelWidth && py < _pixelHeight && _own[py * _pixelWidth + px];
         }
 
-        /// <summary>
-        /// Cuts the piece out of its wall's art along the label map. Edge pixels get the share of their 3×3 neighbourhood
-        /// that is the piece's own, pulled in a little and shaded, so neighbours show a thin seam; the mural's outer edge
-        /// stays crisp.
-        /// </summary>
         public static PieceArt Build(Piece piece, MuralArt mural, float cellMeters)
         {
             int ppc = mural.PixelsPerCell;
@@ -128,30 +162,17 @@ namespace StickerGame.Game
             int width = cellsWide * ppc, height = cellsHigh * ppc;
             int originX = minX * ppc, originY = minY * ppc;
             var pixels = new Color32[width * height];
-            var alpha = new byte[width * height];
-
+            var own = new bool[width * height];
             for (int py = 0; py < height; py++)
             for (int px = 0; px < width; px++)
             {
-                int mx = originX + px, my = originY + py;
-                // Past the mural's own edge (a corner, the band's top or bottom) counts as the piece's, so the art
-                // runs crisply right up to the edge instead of fading out.
-                bool inside = mural.InBounds(mx, my);
-                int own = 0;
-                for (int dy = -1; dy <= 1; dy++)
-                for (int dx = -1; dx <= 1; dx++)
-                    if (mural.Label(mx + dx, my + dy) == piece.IndexInWall || (inside && !mural.InBounds(mx + dx, my + dy)))
-                        own++;
-                float a = Mathf.Clamp01((own / 9f - EdgeShareHidden) / (1f - EdgeShareHidden));
-                byte a8 = (byte)Mathf.RoundToInt(a * 255f);
-                Color32 color = mural.InBounds(mx, my) ? mural.Pixel(mx, my) : new Color32(0, 0, 0, 0);
-                if (own < 9)
-                    color = Color32.Lerp(new Color32(0, 0, 0, color.a), color, EdgeShade);
+                // The margin past the mural's edge repeats its edge pixels, so the front's edge never samples black.
+                int mx = Mathf.Clamp(originX + px, 0, mural.Width - 1), my = Mathf.Clamp(originY + py, 0, mural.Height - 1);
                 int i = py * width + px;
-                alpha[i] = a8;
-                pixels[i] = new Color32(color.r, color.g, color.b, a8);
+                pixels[i] = mural.Pixel(mx, my);
+                pixels[i].a = 255;
+                own[i] = mural.Label(originX + px, originY + py) == piece.IndexInWall;
             }
-
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, true)
             {
                 name = $"Piece {piece.Id}",
@@ -164,10 +185,129 @@ namespace StickerGame.Game
 
             var quadMin = new Vector2(minX, minY) * cellMeters;
             var quadSize = new Vector2(cellsWide, cellsHigh) * cellMeters;
-            return new PieceArt(texture, alpha, quadMin, quadSize,
-                new Vector2(piece.Min.X, piece.Min.Y) * cellMeters,
-                new Vector2(piece.Max.X + 1, piece.Max.Y + 1) * cellMeters,
-                Grid(piece.Id, "flat", quadMin, quadSize, 1, 1, null));
+            Vector2[] outline = mural.Outline(piece.IndexInWall);
+            var points = new Vector2[outline.Length];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = outline[i] * cellMeters;
+            Mesh solid = Slab(piece.Id, points, mural.OutlineTriangles(piece.IndexInWall), quadMin, quadSize);
+            return new PieceArt(texture, own, quadMin, quadSize, CellBoxes(piece, cellMeters), solid,
+                Quad($"Piece {piece.Id} front quad", quadMin, quadSize));
+        }
+
+        /// <summary>
+        /// The slab: the outline's triangles as the front (z = 0, facing −z) and the back (z = Thickness), and its sides
+        /// between them, smooth where the outline bends gently.
+        /// </summary>
+        static Mesh Slab(int id, Vector2[] points, int[] triangles, Vector2 quadMin, Vector2 quadSize)
+        {
+            int n = points.Length;
+            var vertices = new List<Vector3>(6 * n);
+            var normals = new List<Vector3>(6 * n);
+            var uvs = new List<Vector2>(6 * n);
+            var surface = new List<Vector2>(6 * n); // x: 0 front, 1 wood
+            var indices = new List<int>(3 * triangles.Length + 6 * n);
+            Vector2 Uv(Vector2 p) => new Vector2((p.x - quadMin.x) / quadSize.x, (p.y - quadMin.y) / quadSize.y);
+            void Add(Vector2 p, float z, Vector3 normal, float wood)
+            {
+                vertices.Add(new Vector3(p.x, p.y, z));
+                normals.Add(normal);
+                uvs.Add(Uv(p));
+                surface.Add(new Vector2(wood, 0f));
+            }
+
+            // Unity's front faces wind clockwise as seen; the outline's triangles are counter-clockwise seen from −z.
+            foreach (Vector2 p in points)
+                Add(p, 0f, Vector3.back, 0f);
+            for (int t = 0; t < triangles.Length; t += 3)
+                indices.AddRange(new[] { triangles[t], triangles[t + 2], triangles[t + 1] });
+            foreach (Vector2 p in points)
+                Add(p, Thickness, Vector3.forward, 1f);
+            for (int t = 0; t < triangles.Length; t += 3)
+                indices.AddRange(new[] { n + triangles[t], n + triangles[t + 1], n + triangles[t + 2] });
+
+            // The sides: the outline runs counter-clockwise, so each edge's outward normal is to its right.
+            var edgeNormals = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 d = points[(i + 1) % n] - points[i];
+                edgeNormals[i] = new Vector3(d.y, -d.x, 0f).normalized;
+            }
+            float smooth = Mathf.Cos(SmoothSideDegrees * Mathf.Deg2Rad);
+            Vector3 Corner(int edge, int other) => Vector3.Dot(edgeNormals[edge], edgeNormals[other]) >= smooth
+                ? (edgeNormals[edge] + edgeNormals[other]).normalized
+                : edgeNormals[edge];
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 a = points[i], b = points[(i + 1) % n];
+                Vector3 na = Corner(i, (i + n - 1) % n), nb = Corner(i, (i + 1) % n);
+                int k = vertices.Count;
+                Add(a, 0f, na, 1f);
+                Add(b, 0f, nb, 1f);
+                Add(b, Thickness, nb, 1f);
+                Add(a, Thickness, na, 1f);
+                indices.AddRange(new[] { k, k + 1, k + 2, k, k + 2, k + 3 });
+            }
+
+            var mesh = new Mesh { name = $"Piece {id} slab" };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uvs);
+            mesh.SetUVs(1, surface);
+            mesh.SetTriangles(indices, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>The piece's cells as few rectangles: runs along each row, merged with the same runs above.</summary>
+        static Rect[] CellBoxes(Piece piece, float cellMeters)
+        {
+            var cells = new HashSet<(int, int)>();
+            foreach (Int2 c in piece.Cells)
+                cells.Add((c.X, c.Y));
+            var open = new Dictionary<(int x0, int x1), (int y0, int y1)>();
+            var boxes = new List<Rect>();
+            void Close((int x0, int x1) run, (int y0, int y1) rows) =>
+                boxes.Add(Rect.MinMaxRect(run.x0 * cellMeters, rows.y0 * cellMeters, run.x1 * cellMeters, rows.y1 * cellMeters));
+            for (int y = piece.Min.Y; y <= piece.Max.Y + 1; y++)
+            {
+                var runs = new List<(int, int)>();
+                for (int x = piece.Min.X; x <= piece.Max.X; x++)
+                {
+                    if (!cells.Contains((x, y)))
+                        continue;
+                    int x0 = x;
+                    while (cells.Contains((x + 1, y)))
+                        x++;
+                    runs.Add((x0, x + 1));
+                }
+                foreach (var run in new List<(int, int)>(open.Keys))
+                    if (!runs.Contains(run))
+                    {
+                        Close(run, open[run]);
+                        open.Remove(run);
+                    }
+                foreach (var run in runs)
+                    open[run] = open.TryGetValue(run, out var rows) ? (rows.y0, y + 1) : (y, y + 1);
+            }
+            if (open.Count > 0)
+                throw new InvalidOperationException($"Piece {piece.Id}'s boxes didn't close.");
+            return boxes.ToArray();
+        }
+
+        /// <summary>A quad over the texture, on the front (z = 0, facing −z).</summary>
+        static Mesh Quad(string name, Vector2 min, Vector2 size)
+        {
+            var mesh = new Mesh { name = name };
+            mesh.vertices = new[]
+            {
+                new Vector3(min.x, min.y, 0f), new Vector3(min.x + size.x, min.y, 0f),
+                new Vector3(min.x, min.y + size.y, 0f), new Vector3(min.x + size.x, min.y + size.y, 0f)
+            };
+            mesh.uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one };
+            mesh.triangles = new[] { 0, 2, 3, 0, 3, 1 };
+            mesh.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back };
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         /// <summary>The pieces (indices in the wall) whose outlines touch this piece's in the label map.</summary>
@@ -245,158 +385,6 @@ namespace StickerGame.Game
             texture.SetPixels32(pixels);
             texture.Apply(false, true);
             return texture;
-        }
-
-        /// <summary>This piece's mesh curled as part of a group (see <see cref="Curl"/>). The caller owns the mesh.</summary>
-        public Mesh Curled(int pieceId, Curl curl)
-        {
-            // About 5 mm between grid lines, so the bend near the tips is smooth.
-            int nx = Mathf.Clamp(Mathf.CeilToInt(QuadSize.x / 0.005f), 4, 80);
-            int ny = Mathf.Clamp(Mathf.CeilToInt(QuadSize.y / 0.005f), 4, 80);
-            return Grid(pieceId, "curled", QuadMin, QuadSize, nx, ny, curl);
-        }
-
-        /// <summary>A grid over the texture quad, flat or bent by a curl.</summary>
-        static Mesh Grid(int id, string kind, Vector2 min, Vector2 size, int nx, int ny, Curl curl)
-        {
-            var vertices = new Vector3[(nx + 1) * (ny + 1)];
-            var uvs = new Vector2[vertices.Length];
-            for (int j = 0; j <= ny; j++)
-            for (int i = 0; i <= nx; i++)
-            {
-                var uv = new Vector2((float)i / nx, (float)j / ny);
-                Vector2 p = min + Vector2.Scale(uv, size);
-                vertices[j * (nx + 1) + i] = curl != null ? curl.Bend(p) : new Vector3(p.x, p.y, 0f);
-                uvs[j * (nx + 1) + i] = uv;
-            }
-            var triangles = new int[nx * ny * 6];
-            int k = 0;
-            for (int j = 0; j < ny; j++)
-            for (int i = 0; i < nx; i++)
-            {
-                int v00 = j * (nx + 1) + i, v10 = v00 + 1, v01 = v00 + nx + 1, v11 = v01 + 1;
-                // Clockwise as seen from −z, so the front faces into the room.
-                triangles[k++] = v00; triangles[k++] = v01; triangles[k++] = v11;
-                triangles[k++] = v00; triangles[k++] = v11; triangles[k++] = v10;
-            }
-            var mesh = new Mesh { name = $"Piece {id} {kind}" };
-            mesh.vertices = vertices;
-            mesh.uv = uvs;
-            mesh.triangles = triangles;
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-    }
-
-    /// <summary>
-    /// How a misplaced sticker (a piece or a whole group) curls off the wall: along its principal axis (the long
-    /// direction of its cells, from their covariance), with both tips lifting.
-    /// <para>
-    /// The model: a sticker curls because its face layer and its adhesive shrink by different amounts (humidity, a
-    /// poor press), which gives the sheet a built-in curvature, like a bimetal strip (Timoshenko). In the middle the
-    /// adhesive holds it flat; toward a tip the adhesion has less area to resist the bending moment, so the sheet
-    /// lets go at a peel front and the free flap bends up. At the front the curvature starts at zero and grows as the
-    /// adhesive's hold fades, settling into the built-in curvature further out. So along the flap (arc length u, 0 at
-    /// the front, Flap at the tip) the angle off the wall is θ(u) = TipAngle·(u / Flap)^1.3: nothing in the middle,
-    /// rising from the front, steepest at the tip, where it reaches TipAngle (85°). The flap is the outer FlapShare
-    /// (75%) of each half-length, so only the middle quarter stays flat, but never longer than MaxFlap (8 cm): real
-    /// curl has a fixed radius, so a long group lifts only its ends.
-    /// </para>
-    /// </summary>
-    public sealed class Curl
-    {
-        const float TipAngle = 85f * Mathf.Deg2Rad;
-        const float Exponent = 1.3f;
-        const float FlapShare = 0.75f;
-        const float MaxFlap = 0.08f;
-        const int Steps = 48;
-
-        readonly Vector2 _center, _axis, _across;
-        readonly Side _plus, _minus;
-
-        /// <summary>One end: where the flap starts (along the axis, from the centre) and the bent flap's shape.</summary>
-        sealed class Side
-        {
-            public readonly float Front;
-            public readonly float Flap;
-            /// <summary>Distance along the axis and lift off the wall at arc lengths 0, Flap/Steps, ... Flap.</summary>
-            public readonly float[] Along = new float[Steps + 1], Lift = new float[Steps + 1];
-
-            public Side(float reach)
-            {
-                Flap = Mathf.Min(reach * FlapShare, MaxFlap);
-                Front = reach - Flap;
-                float du = Flap / Steps, along = 0f, lift = 0f;
-                for (int k = 1; k <= Steps; k++)
-                {
-                    float theta = Angle((k - 0.5f) * du);
-                    along += Mathf.Cos(theta) * du;
-                    lift += Mathf.Sin(theta) * du;
-                    Along[k] = along;
-                    Lift[k] = lift;
-                }
-            }
-
-            public float Angle(float u) => TipAngle * Mathf.Pow(Mathf.Clamp01(u / Flap), Exponent);
-
-            /// <summary>Where a point at arc length u past the front ends up: along the axis and off the wall.</summary>
-            public Vector2 At(float u)
-            {
-                if (u >= Flap) // past the tip (the transparent margin): carry straight on
-                    return new Vector2(Along[Steps] + Mathf.Cos(TipAngle) * (u - Flap), Lift[Steps] + Mathf.Sin(TipAngle) * (u - Flap));
-                float k = u / Flap * Steps;
-                int i = Mathf.Min(Steps - 1, (int)k);
-                float t = k - i;
-                return new Vector2(Mathf.Lerp(Along[i], Along[i + 1], t), Mathf.Lerp(Lift[i], Lift[i + 1], t));
-            }
-        }
-
-        /// <param name="cellCenters">The group's cell centres, in mural meters.</param>
-        /// <param name="cellMeters">A cell's size (the tips reach half a cell past the outermost centres).</param>
-        public Curl(IReadOnlyList<Vector2> cellCenters, float cellMeters)
-        {
-            if (cellCenters.Count == 0)
-                throw new ArgumentException("A curl needs cells.");
-            Vector2 sum = Vector2.zero;
-            foreach (Vector2 c in cellCenters)
-                sum += c;
-            _center = sum / cellCenters.Count;
-            float sxx = 0f, syy = 0f, sxy = 0f;
-            foreach (Vector2 c in cellCenters)
-            {
-                Vector2 d = c - _center;
-                sxx += d.x * d.x;
-                syy += d.y * d.y;
-                sxy += d.x * d.y;
-            }
-            float angle = 0.5f * Mathf.Atan2(2f * sxy, sxx - syy); // the covariance's major axis
-            _axis = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-            _across = new Vector2(-_axis.y, _axis.x);
-            float plus = 0f, minus = 0f;
-            foreach (Vector2 c in cellCenters)
-            {
-                float a = Vector2.Dot(c - _center, _axis);
-                plus = Mathf.Max(plus, a);
-                minus = Mathf.Max(minus, -a);
-            }
-            _plus = new Side(plus + 0.5f * cellMeters);
-            _minus = new Side(minus + 0.5f * cellMeters);
-        }
-
-        /// <summary>Where a flat point (mural meters) goes once curled; lift is toward −z, off the wall.</summary>
-        public Vector3 Bend(Vector2 p)
-        {
-            Vector2 d = p - _center;
-            float along = Vector2.Dot(d, _axis), across = Vector2.Dot(d, _across);
-            Side side = along >= 0f ? _plus : _minus;
-            float distance = Mathf.Abs(along);
-            if (distance <= side.Front)
-                return new Vector3(p.x, p.y, 0f);
-            Vector2 bent = side.At(distance - side.Front);
-            float sign = along >= 0f ? 1f : -1f;
-            Vector2 flat = _center + _axis * (sign * (side.Front + bent.x)) + _across * across;
-            return new Vector3(flat.x, flat.y, -bent.y);
         }
     }
 }

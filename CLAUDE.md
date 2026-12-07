@@ -54,8 +54,7 @@ Names in use:
   plus free wall above and below it; `Room.Areas` builds them from the room geometry), `GameConfig`, `Levels` (the mural room), `Pcg32`. Pieces are made of 20 mm mural cells; positions on a wall
   are whole millimetres ("wall mm", `Session.CenterMm` / `PosedCenter`). Tests: `StickerGame.Tests.EditMode`.
 - Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
-  everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (sticker textures cut
-  along the label map), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Curl` (misplaced stickers' lift), `Ghost` (also a snap's shared-border glow), `Reticle` (the crosshair), `Sfx` (sound effects, notes/audio.md),
+  everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (the pieces' 2 cm wooden slabs, from the outlines; `Piece.shader` draws their wood), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Ghost` (a see-through slab; also a snap's shared-border glow), `Reticle` (the crosshair), `Sfx` (sound effects, notes/audio.md),
   `Mixer` (the audio mixer's volumes and the music), `PauseMenu` (IMGUI; Resume, Settings, Reset), `Settings` (the
   player's settings, PlayerPrefs), `PlayerRig` (and `Controls`, the bindings and the menu's binding list; held items are on `PlayerRig.HeldLayer`, drawn
 by an overlay camera over the room).
@@ -72,8 +71,8 @@ by an overlay camera over the room).
   (music under `Resources/Music/` streams on desktop, stays compressed in memory on the web) and `SoundImport`
   (sound effects under `Resources/Audio/` preload, decompressed).
 - Murals are cut offline (`tools/cutter/regions.py`, then `tools/cutter/export.py`; see `notes/cutter.md`). Per wall,
-  `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map) and `-cells.bytes`
-  (the core's cell grid), read at runtime.
+  `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map), `-cells.bytes`
+  (the core's cell grid) and `-outlines.bytes` (each piece's polygon, `tools/cutter/outlines.py`), read at runtime.
 - Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|offband|offband-wide|pickup|corner|pinned|toss|curl|window|room-a|room-b|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|down|hand-pad> -seed N`.
 
 ## How this project is synced
