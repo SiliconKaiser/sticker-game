@@ -30,5 +30,6 @@ to this machine below.
   URL it prints in the **Try it** section. Never edit `local/web` by hand; roll back with `scripts/web.sh rollback`.
   This project's web server is the systemd user service `game-<project>-web`; leave other projects' services alone.
 - **Builds are heavy** (a WebGL build uses every core for several minutes) and other projects may be building at the
-  same time. Build WebGL when the user wants to play on the phone, not after every change.
+  same time. Build WebGL once at the end of a task that changes the build (see "Web builds for playtesting" in
+  `~/game-dev/CLAUDE.md`), not after every step.
 - **No macOS builds from here.**
