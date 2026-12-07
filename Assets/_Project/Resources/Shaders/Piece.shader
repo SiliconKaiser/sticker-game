@@ -6,7 +6,7 @@
 //   noise stretched along them. A face across the fibres (a piece's top and bottom edges) shows end grain: ring arcs,
 //   pores as dots, darker; a face along them (its left and right edges) shows long grain: stripes along the edge; any
 //   slanted edge shows the mix in between,
-// - _Placed: the wood is flat matte black instead (a correctly placed piece's edges),
+// - _Placed: the wood is flat matte white instead (a correctly placed piece's edges),
 // - a glow for effects, a highlight (the whole piece tinted toward _Highlight.rgb by _Highlight.a),
 // - a held mode (_Held = 1): lit by a fixed light in view space instead of the room's lights (see Sticker.shader).
 Shader "StickerGame/Piece"
@@ -17,7 +17,7 @@ Shader "StickerGame/Piece"
         _Smoothness ("Front smoothness", Range(0, 1)) = 0.3
         _Glow ("Glow", Range(0, 2)) = 0
         _Highlight ("Highlight (rgb, strength in a)", Color) = (1, 0.2, 0.15, 0)
-        _Placed ("Placed (black edges)", Range(0, 1)) = 0
+        _Placed ("Placed (white edges)", Range(0, 1)) = 0
         _WoodOffset ("Wood offset along the strip (m)", Float) = 0
         _Held ("Held (fixed view-space light)", Float) = 0
     }
@@ -116,7 +116,7 @@ Shader "StickerGame/Piece"
             static const float PlankWidth = 0.18;
             static const half3 Earlywood = half3(0.62, 0.38, 0.19); // linear
             static const half3 Latewood = half3(0.29, 0.14, 0.055);
-            static const half3 PlacedBlack = half3(0.012, 0.012, 0.012);
+            static const half3 PlacedWhite = half3(0.8, 0.8, 0.78); // linear: a white paint, not a light
 
             // The wood's colour at p (mural metres; y along the fibres, z into the wall) on a face with normal n.
             half3 Wood(float3 p, float3 n)
@@ -164,7 +164,7 @@ Shader "StickerGame/Piece"
                     smoothness = 0.35;
                     if (_Placed > 0.5)
                     {
-                        albedo = PlacedBlack;
+                        albedo = PlacedWhite;
                         smoothness = 0;
                     }
                 }

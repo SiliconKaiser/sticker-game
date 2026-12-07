@@ -160,7 +160,7 @@ namespace StickerGame.Game
         void OnDestroy()
         {
             _controls?.Dispose();
-            SettleWatcher.Landed -= OnLanded;
+            LandingWatcher.Landed -= OnLanded;
         }
 
         Texture2D _pointerTexture;
@@ -273,7 +273,7 @@ namespace StickerGame.Game
             ApplySettings();
             SetCursor();
             StartCoroutine(WarmUpShaders());
-            SettleWatcher.Landed += OnLanded;
+            LandingWatcher.Landed += OnLanded;
             _session.DrainEvents();
             Debug.Log($"[Sticker Game] {_session.Pieces.Count} pieces; loaded in {loaded - started:F2} s, " +
                       $"art and views in {Time.realtimeSinceStartup - loaded:F2} s; scatter seed {scatterSeed}.");
@@ -794,8 +794,10 @@ namespace StickerGame.Game
                 if (hit.collider.TryGetComponent(out PieceView piece))
                 {
                     Group group = _session.GroupOfPiece(piece.PieceId);
+                    // On a wall, its side counts too: the ray meets the picture's plane beside it, but this is the
+                    // piece being pointed at.
                     if (group.IsOnWall)
-                        return WallTarget(group.Wall, OnPicture(group.Wall, eye, hit.point), hit.normal);
+                        return WallTarget(group.Wall, OnPicture(group.Wall, eye, hit.point), hit.normal, group.Id);
                     if (group.State != GroupState.Loose)
                         continue;
                     Vector3 local = piece.transform.InverseTransformPoint(hit.point);
@@ -857,7 +859,8 @@ namespace StickerGame.Game
             return wall >= 0;
         }
 
-        Target WallTarget(int wall, Vector3 point, Vector3 normal)
+        /// <summary>A spot on a wall's picture plane; its group is <paramref name="hitGroup"/> (a sticker hit, e.g. on its side) or the one there.</summary>
+        Target WallTarget(int wall, Vector3 point, Vector3 normal, int hitGroup = -1)
         {
             Vector3 local = _room.WallFrames[wall].InverseTransformPoint(point);
             var aim = new Int2(Mathf.RoundToInt(local.x * 1000f), Mathf.RoundToInt(local.y * 1000f));
@@ -869,7 +872,7 @@ namespace StickerGame.Game
             {
                 Kind = TargetKind.Wall, Wall = wall, AimMm = aim, Point = point, Normal = normal,
                 DistanceMm = Mathf.RoundToInt(across.magnitude * 1000f),
-                Group = piece >= 0 ? _session.GroupOfPiece(piece).Id : -1
+                Group = hitGroup >= 0 ? hitGroup : piece >= 0 ? _session.GroupOfPiece(piece).Id : -1
             };
         }
 
@@ -1431,6 +1434,18 @@ namespace StickerGame.Game
                         AimHeldAtOwnSpot(game, wall: 2, offset: Vector2.zero);
                         game._showDebug = true;
                         break;
+                    case "trim": // the north-west corner close up: its rail, the band's rails, placed pieces' edges
+                        Progress(game);
+                        game._player.SetPose(new Vector3(0.9f, 0f, game._room.Depth - 1.1f), 0f, 0f);
+                        game._player.LookAt(new Vector3(0f, 1.0f, game._room.Depth));
+                        break;
+                    case "side":
+                        LookAtSide(game);
+                        break;
+                    case "door":
+                        game._player.SetPose(new Vector3(game._room.Width - 1.6f, 0f, 1.3f), 0f, 0f);
+                        game._player.LookAt(new Vector3(game._room.Width - 0.5f, 1.1f, 0f));
+                        break;
                     case "floor":
                         game._player.SetPose(new Vector3(3.0f, 0f, 1.2f), 0f, 0f);
                         game._player.LookAt(new Vector3(2.6f, 0f, 2.0f));
@@ -1758,6 +1773,34 @@ namespace StickerGame.Game
             }
 
             /// <summary>Most of the room done: shows correct pieces, a misplaced group and loose leftovers.</summary>
+            /// <summary>A misplaced piece on the west wall, seen from far along the wall: the crosshair on its exposed side.</summary>
+            static void LookAtSide(GameController game)
+            {
+                Session session = game._session;
+                Piece piece = LoosePieceNear(game, 1, new Vector2(0.5f, 0.5f));
+                Hold(game, piece, rotation: 0);
+                Int2 spot = Spots(session.Walls[1]).First(c =>
+                    session.PreviewPlacement(1, session.CenterMm(c), 1000).Kind == PlacementKind.Misplaced);
+                session.Place(1, session.CenterMm(spot), 1000);
+                game.ProcessEvents();
+                // Its outermost box toward the middle of the wall (in the wall's frame), halfway into its thickness.
+                Transform frame = game._room.WallFrames[1];
+                PieceView view = game._views.Piece(piece.Id);
+                Physics.SyncTransforms();
+                Bounds[] boxes = view.Colliders.Select(c =>
+                {
+                    Vector3 a = frame.InverseTransformPoint(c.bounds.min), b = frame.InverseTransformPoint(c.bounds.max);
+                    return new Bounds((a + b) / 2f, new Vector3(Mathf.Abs(b.x - a.x), Mathf.Abs(b.y - a.y), Mathf.Abs(b.z - a.z)));
+                }).ToArray();
+                float middle = session.Walls[1].Width * game._cell / 2f;
+                bool fromRight = boxes[0].center.x < middle;
+                Bounds side = fromRight ? boxes.OrderBy(b => -b.max.x).First() : boxes.OrderBy(b => b.min.x).First();
+                var target = new Vector3(fromRight ? side.max.x : side.min.x, side.center.y, PieceArt.Thickness / 2f);
+                Vector3 eye = frame.TransformPoint(target.x + (fromRight ? 1f : -1f), target.y, -0.3f);
+                game._player.SetPose(new Vector3(eye.x, 0f, eye.z), 0f, 0f);
+                game._player.LookAt(frame.TransformPoint(target));
+            }
+
             static void Progress(GameController game)
             {
                 Session session = game._session;

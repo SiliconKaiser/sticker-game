@@ -27,6 +27,7 @@ SURFACES = {  # name: (Poly Haven texture, tint in linear colour)
     "ceiling": ("painted_plaster_wall", (1.9, 2.05, 1.95)),
     "floor": ("wood_floor", (1.6, 1.6, 1.5)),
     "cloth": ("hessian_380", (1.5, 2.0, 2.9)),
+    "wood": ("oak_veneer_01", (1.0, 1.0, 1.0)),  # the trim and the door; RoomBake stains it per use
 }
 for name, (tex, tint) in SURFACES.items():
     tinted(SRC / tex / f"{tex}_diff_1k.jpg", OUT / f"{name}-color.jpg", tint)

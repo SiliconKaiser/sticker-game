@@ -88,7 +88,7 @@ namespace StickerGame.Game
     /// The pieces are PieceThickness (4 cm) thick wood and sit against the walls, so their fronts, the picture, lie
     /// PieceThickness in front of the walls: Width and Depth are the picture's box, and the walls stand PieceThickness
     /// outside it on every side. A wooden frame holds the band: the dado rail under it (the bottom row rests on it), the
-    /// top rail over it, and in every corner a PieceThickness-square rail filling the corner, so the pictures on two
+    /// top rail over it, and in every corner a PieceThickness-square rail from floor to ceiling, so the pictures on two
     /// walls meet at its edge. The door has a frame as deep as a piece; the strip starts at its side and ends at the
     /// south-east corner's rail.
     /// </para>
@@ -255,13 +255,13 @@ namespace StickerGame.Game
                 new Vector3(Width - SouthMuralEnd, DoorCasing, P)).AddComponent<PastWallEdge>();
 
             // Mouldings: skirting and the band's rails (they stop at the door frame), the crown all round; a rail in
-            // every corner between the band's rails.
+            // every corner, floor to ceiling.
             Moulding("Skirting", SkirtingHeight / 2, SkirtingHeight, SkirtingDepth, true);
             Moulding("Dado rail", MuralBottom - RailHeight / 2, RailHeight, RailDepth, true);
             Moulding("Top rail", BandTop + RailHeight / 2, RailHeight, RailDepth, true);
             Moulding("Crown moulding", Height - CrownHeight / 2, CrownHeight, CrownDepth, false);
             foreach ((float x, float z) in new[] { (xw, zs), (xw, Depth), (Width, Depth), (Width, zs) })
-                Box("Corner rail", new Vector3(x + P / 2, (MuralBottom + BandTop) / 2, z + P / 2), new Vector3(P, BandTop - MuralBottom, P))
+                Box("Corner rail", new Vector3(x + P / 2, Height / 2, z + P / 2), new Vector3(P, Height, P))
                     .AddComponent<PastWallEdge>();
         }
 

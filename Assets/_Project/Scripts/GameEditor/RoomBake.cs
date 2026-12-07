@@ -43,7 +43,12 @@ namespace StickerGame.GameEditor
         const float TexelsPerMetre = 40f;
 
         // Texture tiles (metres per repeat) and materials.
-        const float PlasterTile = 2.2f, CeilingTile = 3.3f, FloorTile = 2.86f, ClothTile = 0.83f;
+        const float PlasterTile = 2.2f, CeilingTile = 3.3f, FloorTile = 2.86f, ClothTile = 0.83f, WoodTile = 1.83f;
+        /// <summary>
+        /// The trim and the door are oak (Poly Haven's veneer, its mean colour the door's); the trim is stained a little
+        /// darker. Linear colours multiplying the texture.
+        /// </summary>
+        static readonly Color TrimStain = new Color(0.83f, 0.8f, 0.81f), DoorStain = Color.white;
         /// <summary>
         /// The work table is painted (its wood's grain still shows in the normal map): a cool slate green-blue, so it stands
         /// out from the warm floorboards and plaster. sRGB.
@@ -190,8 +195,8 @@ namespace StickerGame.GameEditor
         /// <summary>
         /// The skirting, the crown, and the band's wooden frame (all one trim wood, like the door frame): the dado rail
         /// under the band, its flat top the ledge the bottom row of pieces rests on; the top rail over it, the same
-        /// profile upside down; and a rail filling every corner between them, Room.PieceThickness square, where the
-        /// pictures on two walls meet.
+        /// profile upside down; and a rail filling every corner from floor to ceiling, Room.PieceThickness square, where
+        /// the pictures on two walls meet. The wood's grain runs along each board.
         /// </summary>
         static void BuildMouldings(Look look, Room room)
         {
@@ -207,7 +212,7 @@ namespace StickerGame.GameEditor
             var broken = new[] { south, west, north, east };
             var closed = new[] { west, north, east, southFull };
 
-            var wood = new MeshBuilder(1f);
+            var wood = new MeshBuilder(WoodTile, woodGrain: true);
             wood.Sweep(broken, new[] { (0f, 0f), (0.02f, 0f), (0.02f, 0.15f), (0.012f, 0.165f), (0.01f, Room.SkirtingHeight), (0f, Room.SkirtingHeight) });
             // The rails are plain boards, like a skirting board turned toward the band: from their outer edge (h = 0)
             // a thin lip, a straight taper out to the front, a short flat front, and a square edge along the band
@@ -221,8 +226,8 @@ namespace StickerGame.GameEditor
             wood.Sweep(broken, rail.Select(p => (p.Item1, rb + p.Item2)).ToArray());
             wood.Sweep(broken, rail.Select(p => (p.Item1, T + Room.RailHeight - p.Item2)).Reverse().ToArray());
             foreach ((float x, float z) in new[] { (xw, zs), (xw, D), (W, D), (W, zs) })
-                wood.Box(new Vector3(x, B, z), new Vector3(x + P, T, z + P));
-            look.Add("Skirting and rails", wood, look.Plain("Trim wood", new Color(0.30f, 0.17f, 0.08f), 0.45f));
+                wood.Box(new Vector3(x, 0f, z), new Vector3(x + P, H, z + P));
+            look.Add("Skirting and rails", wood, look.Textured("Trim wood", "wood", 0.45f, TrimStain));
 
             var crown = new MeshBuilder(1f);
             crown.Sweep(closed, new[] { (0f, H - 0.17f), (0.02f, H - 0.16f), (0.03f, H - 0.13f), (0.06f, H - 0.09f), (0.1f, H - 0.05f), (0.13f, H - 0.03f), (0.15f, H - 0.02f), (0.15f, H) }); // no top face: it would lie in the ceiling
@@ -269,10 +274,10 @@ namespace StickerGame.GameEditor
         {
             float l = room.DoorLeft, r = room.DoorRight, top = Room.DoorTop, c = Room.DoorCasing;
             float z = -Room.PieceThickness; // the wall
-            var door = new MeshBuilder(1f);
+            var door = new MeshBuilder(WoodTile, woodGrain: true);
             door.Box(new Vector3(l, 0, z - 0.06f), new Vector3(r, top, z - 0.02f));
-            look.Add("Door", door, look.Plain("Door wood", new Color(0.36f, 0.22f, 0.11f), 0.5f));
-            var trim = new MeshBuilder(1f);
+            look.Add("Door", door, look.Textured("Door wood", "wood", 0.5f, DoorStain));
+            var trim = new MeshBuilder(WoodTile, woodGrain: true);
             trim.Box(new Vector3(l - c, 0, z), new Vector3(l, top + c, 0f));
             trim.Box(new Vector3(r, 0, z), new Vector3(r + c, top + c, 0f));
             trim.Box(new Vector3(l, top, z), new Vector3(r, top + c, 0f));
@@ -482,12 +487,14 @@ namespace StickerGame.GameEditor
 
             public Material Material(string name) => _materials[name];
 
-            public Material Textured(string name, string texture, float smoothness)
+            /// <summary>A material from a room texture (Art/Room/Textures), its colour multiplied by a linear tint.</summary>
+            public Material Textured(string name, string texture, float smoothness, Color? tint = null)
             {
                 if (_materials.TryGetValue(name, out Material existing))
                     return existing;
                 Material m = Lit(name, smoothness);
                 m.SetTexture("_BaseMap", Load($"{Art}/Textures/{texture}-color.jpg"));
+                m.SetColor("_BaseColor", (tint ?? Color.white).gamma);
                 Normal(m, $"{Art}/Textures/{texture}-normal.jpg", 0.6f);
                 return Save(name, m);
             }
@@ -602,22 +609,43 @@ namespace StickerGame.GameEditor
 
         /// <summary>
         /// Collects world-space geometry; UVs are a world box projection (tile metres per repeat), by each face's main
-        /// axis. Faces are wound to face their given direction.
+        /// axis. Faces are wound to face their given direction. For wood, each board (a box, or a profile swept along a
+        /// wall) has its grain, the texture's v, along its length.
         /// </summary>
         sealed class MeshBuilder
         {
             readonly float _tile;
+            readonly bool _woodGrain;
+            /// <summary>While building a wooden board: its length's direction (zero otherwise).</summary>
+            Vector3 _grain;
             readonly List<Vector3> _vertices = new List<Vector3>();
             readonly List<Vector3> _normals = new List<Vector3>();
             readonly List<Vector2> _uvs = new List<Vector2>();
             readonly List<int> _triangles = new List<int>();
 
-            public MeshBuilder(float tile) => _tile = tile;
+            public MeshBuilder(float tile, bool woodGrain = false)
+            {
+                _tile = tile;
+                _woodGrain = woodGrain;
+            }
+
+            static int MainAxis(Vector3 v)
+            {
+                Vector3 a = new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+                return a.y >= a.x && a.y >= a.z ? 1 : a.x >= a.z ? 0 : 2;
+            }
 
             Vector2 Uv(Vector3 p, Vector3 facing)
             {
-                Vector3 a = new Vector3(Mathf.Abs(facing.x), Mathf.Abs(facing.y), Mathf.Abs(facing.z));
-                Vector2 uv = a.y >= a.x && a.y >= a.z ? new Vector2(p.x, p.z) : a.x >= a.z ? new Vector2(p.z, p.y) : new Vector2(p.x, p.y);
+                int face = MainAxis(facing);
+                if (_grain != Vector3.zero)
+                {
+                    // Along the board: the grain is v. (Its ends, across the board, take the plain projection.)
+                    int grain = MainAxis(_grain);
+                    if (grain != face)
+                        return new Vector2(p[3 - face - grain], p[grain]) / _tile;
+                }
+                Vector2 uv = face == 1 ? new Vector2(p.x, p.z) : face == 0 ? new Vector2(p.z, p.y) : new Vector2(p.x, p.y);
                 return uv / _tile;
             }
 
@@ -656,6 +684,9 @@ namespace StickerGame.GameEditor
             /// <summary>An axis-aligned box's six faces.</summary>
             public void Box(Vector3 min, Vector3 max)
             {
+                Vector3 size = max - min;
+                if (_woodGrain)
+                    _grain = size.y >= size.x && size.y >= size.z ? Vector3.up : size.x >= size.z ? Vector3.right : Vector3.forward;
                 Vector3 c(int i) => new Vector3((i & 1) == 0 ? min.x : max.x, (i & 2) == 0 ? min.y : max.y, (i & 4) == 0 ? min.z : max.z);
                 Quad(c(0), c(1), c(3), c(2), Vector3.back);
                 Quad(c(4), c(5), c(7), c(6), Vector3.forward);
@@ -663,6 +694,7 @@ namespace StickerGame.GameEditor
                 Quad(c(1), c(3), c(7), c(5), Vector3.right);
                 Quad(c(0), c(1), c(5), c(4), Vector3.down);
                 Quad(c(2), c(3), c(7), c(6), Vector3.up);
+                _grain = Vector3.zero;
             }
 
             /// <summary>
@@ -674,6 +706,8 @@ namespace StickerGame.GameEditor
             {
                 foreach ((Vector3 start, Vector3 end, Vector3 inward) in runs)
                 {
+                    if (_woodGrain)
+                        _grain = end - start;
                     Vector3 P(Vector3 at, int k) => at + inward * profile[k].d + Vector3.up * profile[k].h;
                     for (int i = 0; i + 1 < profile.Length; i++)
                     {
@@ -688,6 +722,7 @@ namespace StickerGame.GameEditor
                             Triangle(P(at, 0), P(at, k), P(at, k + 1), along);
                     }
                 }
+                _grain = Vector3.zero;
             }
 
             void Triangle(Vector3 a, Vector3 b, Vector3 c, Vector3 facing)

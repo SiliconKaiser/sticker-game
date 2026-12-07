@@ -56,7 +56,7 @@ No failure, no timer, no score, no pressure.
   (a wall's end, the free wall's top or bottom), the sticker is moved back just far enough to touch that edge, so you
   can keep looking up (even at the ceiling) and still stick it at the top. Only the outer rectangle does this;
   furniture, the window and other stickers still just block.
-- **Correct placement** is permanent: the piece can't be removed, and its **edges turn flat matte black**.
+- **Correct placement** is permanent: the piece can't be removed, and its **edges turn flat matte white**.
 - **Misplaced** pieces sit against the wall just like correct ones, but their edges stay **plain wood** (as on the
   floor and in the hand); they can be taken off and moved again. Seen straight on, the two look alike; the black shows
   on the edges seen at an angle.
@@ -118,7 +118,7 @@ too big).
   The wood's grain runs up the mural, as if every piece were cut from one panel of vertical planks: a piece's top and
   bottom edges show **end grain** (darker, ring arcs and pores), its left and right edges **long grain** (stripes
   along the edge), slanted edges a mix. So an edge hints at a held piece's rotation (upright or on its side, though
-  not which way up). Loose pieces pile up on the floor; one that comes to rest face down hops over.
+  not which way up). Loose pieces pile up on the floor; a dropped piece lands however the throw takes it, face down included.
 - **Picking up keeps the turn you see:** a piece comes into the hand at the 90° step closest to how it looked on
   screen as it lay, so it doesn't spin round on the way up.
 - The view turns up and down as far as **straight down / straight up** (±90°).
@@ -200,16 +200,16 @@ Goal: prove the core loop and get real numbers for pacing.
   grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m, running around all four walls from the door
   frame to the south-east corner, continuing around the corners; no piece crosses a corner. A **wooden frame** (one
-  trim wood) holds the band, like a plain picture frame: the dado rail under it and a matching top rail over it,
+  oak trim wood, its grain along each board) holds the band, like a plain picture frame: the dado rail under it and a matching top rail over it,
   plain boards with a square edge along the band, exactly as deep as a piece and flush with the picture (the bottom
   row rests on the dado rail's), tapering back to the wall away from the band; and a 4 × 4 cm rail in every corner
-  between them, so the pictures on two walls meet flush at its edge. The band
+  from floor to ceiling, so the pictures on two walls meet flush at its edge. The band
   itself is freshly painted, lighter and smoother than the plaster around it. Misplaced pieces can still go on the
   free wall above and below the band.
 - About **400 pieces** in total, cut as above, ~5% anchors.
 - Pieces scattered on the **floor and surfaces** (the floor with its drop cloths, and the table) only.
 - One finish for every piece's front: matte with a slight sheen.
-- Full verb set and controls above, group snapping, red blocked hint, correct pieces' edges black.
+- Full verb set and controls above, group snapping, red blocked hint, correct pieces' edges white.
 - **The ghost** (where a held item would go) is a see-through copy of its slabs; where a piece in the way hides it,
   it shows through faintly.
 - **Sections:** the strip is split into 10 horizontal sections along its scenes (Octopus cave … Northern lights,

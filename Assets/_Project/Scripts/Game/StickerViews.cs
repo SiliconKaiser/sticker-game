@@ -83,7 +83,7 @@ namespace StickerGame.Game
 
     /// <summary>
     /// Creates and poses the pieces' GameObjects to match the core's groups. On a wall every piece's back rests on the
-    /// wall, so its front is on the wall frame's plane; a correctly placed one's edges turn black.
+    /// wall, so its front is on the wall frame's plane; a correctly placed one's edges turn white.
     /// </summary>
     public sealed class StickerViews
     {
@@ -252,10 +252,7 @@ namespace StickerGame.Game
                     {
                         Rigidbody body = other.attachedRigidbody;
                         if (body != null && body != view.Body && !body.isKinematic)
-                        {
                             body.WakeUp();
-                            Watch(body.gameObject, landed: true);
-                        }
                     }
                 }
             }
@@ -321,7 +318,8 @@ namespace StickerGame.Game
 
         /// <summary>
         /// Runs physics on its own (before play starts) until every loose piece has come to rest, turning over any
-        /// that lies face down, so the scatter starts settled instead of moving under the intro.
+        /// that lies face down (the scatter is laid face up; only settling can flip one), so the scatter starts settled
+        /// instead of moving under the intro. Pieces the player drops are left as they land.
         /// </summary>
         public void Settle(float maxSeconds)
         {
@@ -337,9 +335,9 @@ namespace StickerGame.Game
                 Run(maxSeconds);
                 bool turned = false;
                 foreach (GroupView view in LooseViews())
-                    if (SettleWatcher.IsFaceDown(view.Transform))
+                    if (IsFaceDown(view.Transform))
                     {
-                        SettleWatcher.TurnOver(view.Body);
+                        TurnOver(view.Body);
                         turned = true;
                     }
                 if (turned)
@@ -398,24 +396,40 @@ namespace StickerGame.Game
                 view.Body.position = back;
                 view.Body.rotation = rotation;
                 view.MakeDynamic(Vector3.zero, Vector3.zero);
-                Watch(view.Root, landed: false);
+                ListenForLanding(view.Root);
                 rescued++;
             }
             return rescued;
         }
 
-        /// <summary>Watches a loose group until it rests (its landing sound unless <paramref name="landed"/>; face down hops over).</summary>
-        static void Watch(GameObject root, bool landed)
+        /// <summary>Reports a falling group's first landing (its sound).</summary>
+        static void ListenForLanding(GameObject root)
         {
-            if (!root.TryGetComponent(out SettleWatcher watcher))
-                watcher = root.AddComponent<SettleWatcher>();
-            watcher.Restart(landed);
+            if (!root.TryGetComponent(out LandingWatcher watcher))
+                watcher = root.AddComponent<LandingWatcher>();
+            watcher.Listening = true;
+        }
+
+        /// <summary>The front faces local −z, so a piece lies face down when its local z points up.</summary>
+        static bool IsFaceDown(Transform group) => group.forward.y > 0.3f;
+
+        /// <summary>Turns a group over where it lies (a half turn about its own x axis), lifted clear by its thickness.</summary>
+        static void TurnOver(Rigidbody body)
+        {
+            Transform t = body.transform;
+            t.rotation = Quaternion.AngleAxis(180f, t.right) * t.rotation;
+            t.position += Vector3.up * PieceArt.Thickness;
+            body.position = t.position;
+            body.rotation = t.rotation;
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            body.WakeUp();
         }
 
         public static Quaternion FlatRotation(float yaw, int rotation) =>
             Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(90f, 0f, 0f) * Quaternion.Euler(0f, 0f, 90f * rotation);
 
-        /// <summary>Throws a group from a pose in the room with a velocity.</summary>
+        /// <summary>Throws a group from a pose in the room with a velocity (no spin: it lands however the throw takes it).</summary>
         public void Toss(int groupId, Vector3 position, Quaternion rotation, Vector3 velocity)
         {
             GroupView view = Get(groupId);
@@ -428,9 +442,8 @@ namespace StickerGame.Game
             view.Transform.localScale = Vector3.one;
             SetHeld(view, false);
             SetLoosePhysics(view);
-            view.MakeDynamic(velocity, new Vector3(UnityEngine.Random.Range(-3f, 3f), UnityEngine.Random.Range(-1f, 1f),
-                UnityEngine.Random.Range(-3f, 3f)));
-            Watch(view.Root, landed: false);
+            view.MakeDynamic(velocity, Vector3.zero);
+            ListenForLanding(view.Root);
         }
 
         static readonly int HeldId = Shader.PropertyToID("_Held");
@@ -476,83 +489,23 @@ namespace StickerGame.Game
     }
 
     /// <summary>
-    /// Watches a loose group (tossed, or knocked loose) until it comes to rest: reports its first landing, and if it
-    /// rests face down, it hops over (a few times at most, then it's turned over where it lies), so no picture stays
-    /// hidden. Loose groups stay physical (dynamic) at rest too; physics puts them to sleep.
+    /// Listens for a falling loose group's first landing (tossed, or brought back into the room), for its sound. Loose
+    /// groups stay physical (dynamic) at rest too; physics puts them to sleep.
     /// </summary>
-    public sealed class SettleWatcher : MonoBehaviour
+    public sealed class LandingWatcher : MonoBehaviour
     {
-        /// <summary>A tossed piece first hit something: where, and how fast (m/s).</summary>
+        /// <summary>A falling piece first hit something: where, and how fast (m/s).</summary>
         public static event Action<Vector3, float> Landed;
 
-        const int MaxHops = 3;
-        float _started;
-        Rigidbody _body;
-        bool _landed;
-        int _hops;
-
-        public void Restart(bool landed)
-        {
-            _hops = 0;
-            Begin(landed);
-        }
-
-        void Begin(bool landed)
-        {
-            _started = Time.time;
-            _body = GetComponent<Rigidbody>();
-            _landed = landed;
-            enabled = true;
-        }
-
-        /// <summary>The front faces local −z, so a piece lies face down when its local z points up.</summary>
-        public static bool IsFaceDown(Transform group) => group.forward.y > 0.3f;
-
-        /// <summary>Turns a group over where it lies (a half turn about its own x axis), lifted clear by its thickness.</summary>
-        public static void TurnOver(Rigidbody body)
-        {
-            Transform t = body.transform;
-            t.rotation = Quaternion.AngleAxis(180f, t.right) * t.rotation;
-            t.position += Vector3.up * PieceArt.Thickness;
-            body.position = t.position;
-            body.rotation = t.rotation;
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
-            body.WakeUp();
-        }
+        /// <summary>Whether it's falling, not yet landed (collision messages reach disabled components too).</summary>
+        public bool Listening;
 
         void OnCollisionEnter(Collision collision)
         {
-            if (_landed || _body.isKinematic)
+            if (!Listening || GetComponent<Rigidbody>().isKinematic)
                 return;
-            _landed = true;
+            Listening = false;
             Landed?.Invoke(collision.GetContact(0).point, collision.relativeVelocity.magnitude);
-        }
-
-        void FixedUpdate()
-        {
-            if (_body.isKinematic)
-            {
-                enabled = false;
-                return;
-            }
-            bool resting = (Time.time - _started > 0.5f && _body.IsSleeping()) || Time.time - _started > 6f ||
-                           (Time.time - _started > 1f && _body.linearVelocity.sqrMagnitude < 0.0004f &&
-                            _body.angularVelocity.sqrMagnitude < 0.01f);
-            if (!resting)
-                return;
-            enabled = false;
-            if (!IsFaceDown(transform))
-                return;
-            if (_hops++ < MaxHops)
-            {
-                // A hop and a flip about its own x axis.
-                _body.linearVelocity = Vector3.up * 1.6f;
-                _body.angularVelocity = transform.right * 13f;
-                Begin(landed: true); // no second landing sound for the hop
-                return;
-            }
-            TurnOver(_body);
         }
     }
 }

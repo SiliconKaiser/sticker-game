@@ -63,8 +63,8 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
 - **Rounded room corners** (dropped for now as too complex; the corner rails make the pictures meet flush instead):
   so the mural reads as one continuous picture. Would need pieces that sit on the curve; see "Groups around
   corners" in the GDD's decisions.
-- **Telling correct from misplaced head-on:** only the black edges tell them apart, and they show at an angle. If
-  that isn't enough, a small bevel on the front edge would show a thin black rim straight on (but grooves between
+- **Telling correct from misplaced head-on:** only the white edges tell them apart, and they show at an angle. If
+  that isn't enough, a small bevel on the front edge would show a thin white rim straight on (but grooves between
   placed pieces until the section is finished).
 - **The dado rail blocks placing pieces** where it sits. Maybe acceptable.
 - **Furniture keeps about 1.5 m clear of the walls** (full game): blocking objects like the table should leave room
