@@ -226,6 +226,9 @@ Goal: prove the core loop and get real numbers for pacing.
   (~1–2 pieces/min) 4 h is more like 300–600 pieces. Decide after the slice measures time per piece.
 - **Rotational look-alikes and skinny pieces:** the offline cutter doesn't check for them yet (the old in-game
   Voronoi cutter did).
+- **Halves of one object** (the cutter cuts some distinctive objects in two, `notes/cutter.md`): should the scatter
+  put the two halves far apart, so finding the second relies on remembering the first? The export doesn't pass the
+  pairs to the game yet.
 - **Groups around corners:** the image continues around corners, but a group can't bend around one.
 - **Art pipeline** with control over region shapes.
 - Exact group circumscribed-circle threshold.

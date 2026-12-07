@@ -70,7 +70,8 @@ by an overlay camera over the room).
   `AudioSetup` (**Tools → Sticker Game → Create Audio Mixer**, `Resources/Audio/Mixer.mixer`) and `MusicImport`
   (music under `Resources/Music/` streams on desktop, stays compressed in memory on the web) and `SoundImport`
   (sound effects under `Resources/Audio/` preload, decompressed).
-- Murals are cut offline (`tools/cutter/regions.py`, then `tools/cutter/export.py`; see `notes/cutter.md`). Per wall,
+- Murals are cut offline around the objects SAM 2 finds (`tools/cutter/setup_sam.sh` once, `tools/cutter/segment.py`
+  ~30 min on the CPU, `tools/cutter/semantic.py`), then `tools/cutter/export.py`; see `notes/cutter.md`. Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map), `-cells.bytes`
   (the core's cell grid) and `-outlines.bytes` (each piece's polygon, `tools/cutter/outlines.py`), read at runtime.
 - Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|offband|offband-wide|pickup|corner|pinned|toss|curl|window|room-a|room-b|trim|door|side|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|hand-down|down|hand-pad> -seed N`.

@@ -1,7 +1,91 @@
 # Sticker cutter
 
-Two cutters, both without AI. **`tools/cutter/regions.py` (contour-first) is the preferred one**; `cut.py`
-(edge-aware Voronoi) is the first version, kept as the baseline and as a library for `regions.py`.
+Three cutters. **`tools/cutter/semantic.py` (object-aware) is the one in use.** It cuts around the objects that
+SAM 2 (Meta's Segment Anything 2, an image segmentation model) finds in the mural. `regions.py` (contour-first, no AI)
+was the cutter before it and is still a library for it (and a fallback that needs no model); `cut.py` (edge-aware
+Voronoi) is the first version and a library for both.
+
+## Object-aware (`segment.py` + `semantic.py`)
+
+Why: outline-only pieces make it hard to see what matches what, and cutting at random looks arbitrary. Pieces here
+are built around the art's objects, in three kinds, so every cut has a reason a player can sense:
+
+- **Object with its surroundings** (most pieces): an object sits whole in the middle of its piece with the water,
+  sand or sky around it. Most objects in the mural are smaller than a piece, so this is the common case; every piece
+  then has something to remember it by.
+- **Half an object:** a distinctive object (the submarine, the ice-cream van, the octopus cave) cut in two, each half
+  in a piece of its own: "I've seen the other half of that." Cut between the object's own parts where SAM found them,
+  else by a wavy line at the golden ratio.
+- **Silhouette:** a compact object cut along its own outline: "so that's what it was."
+- **Background** pieces fill the open areas between objects (open sea, sky, sand).
+
+And no **leftover dough**: background pieces that look like what's left after stamping out cookies (wrapping around a
+cut-out object, holes, most of their edge borrowed from silhouettes) are checked for and fixed.
+
+### Steps
+
+1. **Segment** (`segment.py`, once per mural, ~30 min on the CPU; the masks are tracked in `tools/cutter/masks/`, 260 KB, so re-cutting needs no SAM): SAM 2's
+   automatic mask generator over overlapping 600×600 tiles. It finds objects and their parts at several levels of
+   detail without being told what they are. Masks cut off by a tile's inner edge are dropped (the next tile sees the
+   object whole); duplicates are kept once.
+2. **Things** (`semantic.py` from here on, ~1 min): masks from 0.12× to 4× the average piece with SAM's predicted IoU ≥
+   0.75 and solidity ≥ 0.45, largest first, so a whole camel wins over its saddle; overlaps go to the one chosen first.
+   Masks from 0.02× to 0.12× (a fish, a child) aren't pieces but are never cut through: each ends up whole in one piece.
+   Things are split at the wall corners.
+3. **Too big:** things over `--split-above` (1.6×) are cut in two recursively by the **golden cut**: a wavy line across
+   the long axis (PCA), 1-D noise of about 6% of the width, at the 38.2% area quantile, so the split is 38/62 exactly
+   whatever the shape. Of 24 tries (axis turned up to ±15°, either end, other waves) it keeps the shortest cut that
+   leaves both sides whole and not too thin.
+4. **Halves:** the `--halves` share (30%) of things from `--halve-min` (0.3×) up with solidity ≥ 0.6, the most
+   distinctive first (colour variety), are cut in two: between two of the thing's own parts (a SAM mask inside it
+   taking 25-75% of it, both sides whole) if there is one, else by the golden cut.
+5. **Silhouettes:** the `--silhouettes` share (50%) of the whole things from `--silhouette-min` (0.4×) up, most
+   compact first, keep their outline as the cut.
+6. **Sharing out the background:** every other thing grows into the background around it, alongside background seeds
+   placed where no thing is near: one Dijkstra over the pixel grid from all seeds (`cut.py`'s method; crossing a
+   contour is expensive, so cuts snap to the art's lines; faint wavy lines guide cuts through flat areas), with a few
+   rounds of evening out sizes. Things close together grow as one piece (a group of children), but two halves of one
+   thing never do.
+7. **No dough:** a piece with solidity < 0.7, a hole, or more than half its edge on silhouettes makes the silhouette it
+   wraps around grow instead, and step 6 runs again (up to 4 passes). Remaining dough pieces of 0.8× or more get a
+   golden cut.
+8. **Cleanup and the game's rules:** smoothing; parts narrower than 2.5 cm (more than a 2 cm cell) and detached bits
+   go to a neighbour; tiny pieces merge; no piece inside another; touching pieces share at least 6 cm of border
+   (`regions.py`'s fix; more than its 4 cm so the contact survives rounding to cells).
+9. **Fit the cells:** it runs `export.py`'s cell grid itself, and where the cells can't follow the art (a sliver about a
+   cell wide squeezed between other pieces, so two pieces touch in the pixels but not in the cells, or the other way
+   round) it smooths the cut there (a majority filter, a little wider each round) until `export.py` will accept it.
+
+Outputs in `--out-dir`: `outlines.png` (the cuts on the mural), `check.png` (by kind: green silhouettes, yellow
+objects with surroundings, blue halves, red pieces still flagged as dough), `labels.png`, `stats.json`.
+
+On mural v1 (~5 min, after the 30 min segmentation): 2,096 SAM masks, 382 things; 395 pieces (the contour-first cut
+had 398), mean 645 cm², from 180 to 1,740 cm². 263 objects with their surroundings, 80 pieces with half an object (34
+objects cut in two, 2 of them between their own parts: the submarine, the ice-cream van, the treehouse, the jeep, the
+lighthouse harbour, cabins, a camel...), 9 silhouettes, 43 background pieces; 19 pieces still flagged as dough (around
+the viaduct and the jungle temple, mostly).
+
+### Commands
+
+```bash
+tools/cutter/setup_sam.sh                       # once: SAM 2 in local/seg/venv, weights in ~/.cache/sam2
+local/seg/venv/bin/python tools/cutter/segment.py local/mural/mural-v1-game.png --out tools/cutter/masks/mural-v1.npz
+tools/cutter/semantic.py local/mural/mural-v1-game.png tools/cutter/masks/mural-v1.npz --out-dir local/cutter/semantic \
+    --walls 2620,5070,8170
+tools/cutter/export.py local/mural/mural-v1-game.png local/cutter/semantic/labels.png \
+    --walls south:262 west:245 north:310 east:245
+tools/cutter/outlines.py south west north east && scripts/editor.sh compile
+```
+
+Try settings on one wall first (a crop of the strip, segmented alone: ~7 minutes) before running the whole mural.
+
+### Not done yet
+
+- The game doesn't know which pieces are halves of the same object, so it can't scatter them far apart.
+- Only 9 silhouettes survive: most objects are smaller than a piece, and silhouettes that leave dough grow instead.
+- SAM sometimes takes something odd for an object (a fishing net as a triangle, a patch of open sea); such things can
+  become halves or silhouettes with odd edges.
+- The sky is cut into tall strips, one above each object below it.
 
 ## Contour-first (`regions.py`)
 
@@ -41,9 +125,10 @@ arbitrary blobs.
 ## Into the game (`export.py`)
 
 1. Scale the strip to 10 px per 20 mm cell (600 px tall for 1.2 m): `local/mural/mural-v1-game.png`, 10,620 px.
-2. Cut it with the wall corners as barriers:
-   `tools/cutter/regions.py local/mural/mural-v1-game.png --out-dir local/cutter/v4-game --walls 2620,5070,8170`
-3. Export: `tools/cutter/export.py local/mural/mural-v1-game.png local/cutter/v4-game/labels.png --walls south:262
+2. Cut it with the wall corners as barriers (see "Object-aware" above for segmenting first):
+   `tools/cutter/semantic.py local/mural/mural-v1-game.png tools/cutter/masks/mural-v1.npz --out-dir local/cutter/semantic
+   --walls 2620,5070,8170`
+3. Export: `tools/cutter/export.py local/mural/mural-v1-game.png local/cutter/semantic/labels.png --walls south:262
    west:245 north:310 east:245`.
 4. Outlines: `tools/cutter/outlines.py south west north east`, then `scripts/editor.sh compile`.
 
