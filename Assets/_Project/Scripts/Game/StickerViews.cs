@@ -497,10 +497,26 @@ namespace StickerGame.Game
             view.Body.position = view.Transform.position;
             view.Body.rotation = view.Transform.rotation;
             SetLoosePhysics(view);
-            Vector3 spin = Vector3.Cross(Vector3.up, outward).normalized * UnityEngine.Random.Range(-2f, 2f) +
-                           outward * UnityEngine.Random.Range(-1.5f, 1.5f);
-            view.MakeDynamic(outward * 0.6f + Vector3.up * 0.3f, spin);
+            (Vector3 velocity, Vector3 spin) = KnockOffLaunch(outward);
+            view.MakeDynamic(velocity, spin);
             ListenForLanding(view.Root);
+        }
+
+        /// <summary>
+        /// How a knocked-off sticker leaves its wall: its velocity and spin (world space). It pitches a little bottom
+        /// first (its top tips back toward the wall, its front turns up), so it tends to land face up; left alone, its
+        /// top tipping away from the wall and its bottom catching on the rail turned most face down. A little random
+        /// roll about the outward axis keeps the falls varied.
+        /// </summary>
+        /// <summary>The face-up pitch a knocked-off sticker leaves its wall with (rad/s, ±30%).</summary>
+        const float KnockOffPitch = 1.5f;
+
+        public static (Vector3 Velocity, Vector3 Spin) KnockOffLaunch(Vector3 outward)
+        {
+            Vector3 faceUp = Vector3.Cross(outward, Vector3.up).normalized;
+            Vector3 spin = faceUp * UnityEngine.Random.Range(KnockOffPitch * 0.7f, KnockOffPitch * 1.3f) +
+                           outward * UnityEngine.Random.Range(-1.5f, 1.5f);
+            return (outward * 0.6f + Vector3.up * 0.3f, spin);
         }
 
         static readonly int HeldId = Shader.PropertyToID("_Held");

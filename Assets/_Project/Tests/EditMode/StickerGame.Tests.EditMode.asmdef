@@ -3,6 +3,7 @@
     "rootNamespace": "StickerGame.Tests",
     "references": [
         "StickerGame.Core",
+        "StickerGame.Game",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
