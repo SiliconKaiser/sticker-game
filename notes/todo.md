@@ -35,8 +35,6 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
 
 - **Light bleeds into the room** through the corners and edges (screenshots to come).
 - **A loose piece clipped into a drop cloth** on the floor.
-- **Two pieces didn't join although they looked correct** (screenshot to come). Maybe their shared border is too
-  short (see the cutter item below).
 
 ### Mural art
 
@@ -52,7 +50,6 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
 
 - **Cut through objects rather than along their outlines.** Matching two outlines rarely happens in play; two halves
   of a fox are easy to match.
-- **A minimum length for shared borders**, so neighbors never touch along only a short stretch.
 
 ### Placing and joining
 

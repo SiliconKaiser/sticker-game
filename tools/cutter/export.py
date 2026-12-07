@@ -11,7 +11,8 @@ The strip (at a whole number of pixels per cell) is sliced at the wall corners. 
   <art>-labels.bytes  PNG, the piece index of every pixel (R = low byte, G = high byte); drawn edges come from this
   <art>-cells.bytes   the core's cell grid: "STKP", int32 width, height and piece count, then one
                       uint16 per cell (row-major, bottom row first, 0xFFFF = not mural). A cell belongs to the piece
-                      that owns most of its pixels; stray cells are given to a neighbour so every piece is connected.
+                      that owns most of its pixels; stray cells are given to a neighbour so every piece is connected,
+                      and two pieces' cells touch exactly when the pieces touch in the art (the game joins by cells).
 
 Usage: tools/cutter/export.py local/mural/mural-v1-game.png local/cutter/v3-game/labels.png \
          --walls south:262 west:245 north:310 east:245
@@ -64,6 +65,55 @@ def connect(owners: np.ndarray) -> int:
         if not changed:
             return moved
         moved += changed
+
+
+def touching_pairs(grid: np.ndarray) -> set[tuple[int, int]]:
+    """Pairs (a < b) of different values that are 4-neighbours somewhere in the grid."""
+    pairs = set()
+    for a, b in ((grid[:, :-1], grid[:, 1:]), (grid[:-1, :], grid[1:, :])):
+        m = a != b
+        pairs.update(zip(np.minimum(a[m], b[m]).tolist(), np.maximum(a[m], b[m]).tolist()))
+    return pairs
+
+
+def match_neighbours(owners: np.ndarray, labels: np.ndarray, ppc: int) -> int:
+    """
+    Makes the cell grid's neighbours the art's: the game joins pieces whose cells touch, so two pieces must touch in
+    the cells exactly when they touch in the pixels. Rounding pixels to cells can make two pieces touch at a four-way
+    corner where the art keeps them apart: one of the two cells there goes to the third piece with most pixels in it.
+    Fails if the grids still disagree (also when pieces touch in the art but not in the cells). Returns cells moved.
+    """
+    art = touching_pairs(labels)
+    moved = 0
+    for _ in range(10):
+        extra = touching_pairs(owners) - art
+        if not extra:
+            break
+        for p, q in extra:
+            best = None  # (pixels of the third piece, cell, third piece)
+            for a, b in ((p, q), (q, p)):
+                for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+                    here = owners == a
+                    there = np.roll(owners, (-dy, -dx), axis=(0, 1)) == b
+                    if dy == 1: there[-1, :] = False
+                    if dy == -1: there[0, :] = False
+                    if dx == 1: there[:, -1] = False
+                    if dx == -1: there[:, 0] = False
+                    for y, x in zip(*np.nonzero(here & there)):
+                        block = labels[y * ppc:(y + 1) * ppc, x * ppc:(x + 1) * ppc]
+                        values, counts = np.unique(block[(block != p) & (block != q)], return_counts=True)
+                        if len(values) and (best is None or counts.max() > best[0]):
+                            best = (int(counts.max()), (y, x), int(values[np.argmax(counts)]))
+            if best is None:
+                raise SystemExit(f"pieces {p} and {q} touch in the cells, not in the art, and no third piece is there")
+            owners[best[1]] = best[2]
+            moved += 1
+        moved += connect(owners)
+    cells = touching_pairs(owners)
+    if cells != art:
+        raise SystemExit(f"the cells' neighbours differ from the art's: only in the cells {sorted(cells - art)[:5]}, "
+                         f"only in the art {sorted(art - cells)[:5]}")
+    return moved
 
 
 def fold_slivers(part: np.ndarray, min_pixels: int) -> int:
@@ -119,6 +169,7 @@ def main() -> None:
 
         owners = cell_owners(local, ppc)
         moved = connect(owners)
+        moved += match_neighbours(owners, local, ppc)
         missing = set(range(len(ids))) - set(np.unique(owners).tolist())
         if missing:
             raise SystemExit(f"{name}: pieces {sorted(missing)} own no cell")

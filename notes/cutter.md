@@ -24,6 +24,14 @@ ice-cream van), of varied size.
    cheapest path (crossing a contour is expensive). Cuts on contours snap back; cuts through flat areas become smooth
    curves halfway between pieces instead of staircases.
 5. **Light cleanup:** smoothing, detached bits go to a neighbour, parts narrower than 1.5 cm (relaxed) are removed.
+6. **Minimum contact** (`--min-contact-cm`, 4): two pieces that touch share at least 4 cm of border, so the art visibly
+   runs on across it. Short contacts come from two junctions lying close together (pieces grazing at a corner).
+   Crumbs of a piece across a wall corner are folded into their wall's pieces first. Then, one short contact at a
+   time, it tries a straight 4 cm shared border through the contact at 12 angles and 3 widths (the pieces at its
+   ends lose a sliver), and separating the two pieces there (a third piece takes the contact), each smoothed
+   locally, and keeps the try that leaves no short contact nearby, splits no piece, makes the fewest thin parts and
+   changes the fewest pixels. Fails if any contact is still short. On mural v1: 54 short contacts (the shortest
+   4 mm), all fixed in two rounds; a few fixed spots keep a small kink.
 
 On mural v1 (about 25 s), v3: 398 pieces, mean 640 cm² (~25 cm square), from 212 to 1,306 cm² (~14–36 cm across;
 41% variation), 69% of the cut length on contours, aspect ratio mean 1.74, no piece inside another. (v2 had 79 to
@@ -34,14 +42,16 @@ arbitrary blobs.
 
 1. Scale the strip to 10 px per 20 mm cell (600 px tall for 1.2 m): `local/mural/mural-v1-game.png`, 10,620 px.
 2. Cut it with the wall corners as barriers:
-   `tools/cutter/regions.py local/mural/mural-v1-game.png --out-dir local/cutter/v3-game --walls 2620,5070,8170`
-3. Export: `tools/cutter/export.py local/mural/mural-v1-game.png local/cutter/v3-game/labels.png --walls south:262
+   `tools/cutter/regions.py local/mural/mural-v1-game.png --out-dir local/cutter/v4-game --walls 2620,5070,8170`
+3. Export: `tools/cutter/export.py local/mural/mural-v1-game.png local/cutter/v4-game/labels.png --walls south:262
    west:245 north:310 east:245`, then `scripts/editor.sh compile`.
 
 Per wall it writes `Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG, piece per pixel; the game cuts
 each sticker's texture along it) and `-cells.bytes` (owner per cell, for the core's rules). Crumbs the cutter leaves
 at a corner are folded into a neighbour; a cell goes to the piece owning most of its pixels, and stray cells are moved
-so every piece stays connected. The room's size follows from the wall widths (`Room`).
+so every piece stays connected. The game joins pieces whose cells touch, so the export makes two pieces' cells touch
+exactly when they touch in the art (rounding can make cells meet at a four-way corner; one of them then goes to the
+third piece there) and fails if the two disagree. The room's size follows from the wall widths (`Room`).
 
 ## Edge-aware Voronoi (`cut.py`)
 
