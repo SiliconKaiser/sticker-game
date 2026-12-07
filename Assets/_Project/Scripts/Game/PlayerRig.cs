@@ -117,7 +117,8 @@ namespace StickerGame.Game
     /// <summary>
     /// First-person body: a character controller, the camera, and the hand anchor held items hang from. Held items are
     /// on their own layer, drawn by an overlay camera (the same view, depth cleared) after the room, so they stay whole
-    /// even with the player's nose against a wall; they're lit by the room like everything else.
+    /// even with the player's nose against a wall; they're lit by the room like everything else. That camera keeps its
+    /// own field of view (HeldFieldOfView), so the held stack looks the same at any field of view the player picks.
     /// </summary>
     public sealed class PlayerRig : MonoBehaviour
     {
@@ -127,13 +128,15 @@ namespace StickerGame.Game
         const float EyeHeight = 1.55f;
         const float BodyHeight = 1.6f;
         const float Speed = 2.2f;
-        /// <summary>The view can turn straight down (and straight up).</summary>
-        const float MaxPitch = 90f;
+        /// <summary>The view can turn straight up, and down to 10° short of straight down (not at the feet).</summary>
+        const float MinPitch = -90f, MaxPitch = 80f;
 
         public Camera Camera { get; private set; }
         /// <summary>Draws only the held items, over the room.</summary>
         public Camera HeldCamera { get; private set; }
         public CharacterController Controller { get; private set; }
+        /// <summary>The held items' camera's vertical field of view, whatever the view's is.</summary>
+        public const float HeldFieldOfView = 70f;
         /// <summary>
         /// Held items hang here: at eye height, turning with the body but not tilting with the view, so looking down
         /// raises the held stack on screen and shows it from above.
@@ -177,6 +180,7 @@ namespace StickerGame.Game
             rig.HeldCamera = heldGo.AddComponent<Camera>();
             rig.HeldCamera.cullingMask = 1 << HeldLayer;
             rig.HeldCamera.nearClipPlane = 0.02f;
+            rig.HeldCamera.fieldOfView = HeldFieldOfView;
             rig.HeldCamera.farClipPlane = 3f;
             rig.HeldCamera.GetUniversalAdditionalCameraData().renderType = CameraRenderType.Overlay;
             rig.Camera.GetUniversalAdditionalCameraData().cameraStack.Add(rig.HeldCamera);
@@ -200,11 +204,10 @@ namespace StickerGame.Game
             return rig;
         }
 
-        /// <summary>The view's vertical field of view, in degrees (both cameras).</summary>
+        /// <summary>The room view's vertical field of view, in degrees (the held items' stays HeldFieldOfView).</summary>
         public void SetFieldOfView(float degrees)
         {
             Camera.fieldOfView = degrees;
-            HeldCamera.fieldOfView = degrees;
         }
 
         public void SetPose(Vector3 position, float yaw, float pitch)
@@ -221,7 +224,7 @@ namespace StickerGame.Game
         public void SetLook(float yaw, float pitch)
         {
             Yaw = yaw;
-            Pitch = Mathf.Clamp(pitch, -MaxPitch, MaxPitch);
+            Pitch = Mathf.Clamp(pitch, MinPitch, MaxPitch);
             ApplyLook();
         }
 
@@ -238,7 +241,7 @@ namespace StickerGame.Game
         public void Turn(Vector2 degrees)
         {
             Yaw += degrees.x;
-            Pitch = Mathf.Clamp(Pitch - degrees.y, -MaxPitch, MaxPitch);
+            Pitch = Mathf.Clamp(Pitch - degrees.y, MinPitch, MaxPitch);
             ApplyLook();
         }
 

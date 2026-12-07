@@ -144,6 +144,10 @@ namespace StickerGame.Game
         public readonly float BandTop;
         public readonly Transform Root;
         public readonly Transform[] WallFrames;
+        /// <summary>
+        /// The dado rail's colliders. Loose pieces pass through it: one landing on its ledge looked stuck to the wall.
+        /// </summary>
+        public readonly List<Collider> DadoRail = new List<Collider>();
         /// <summary>Per wall, where stickers can go: the band plus the free wall above and below it.</summary>
         public WallArea[] Areas { get; private set; }
         public readonly List<ScatterArea> ScatterAreas = new List<ScatterArea>();
@@ -257,7 +261,7 @@ namespace StickerGame.Game
             // Mouldings: skirting and the band's rails (they stop at the door frame), the crown all round; a rail in
             // every corner, floor to ceiling.
             Moulding("Skirting", SkirtingHeight / 2, SkirtingHeight, SkirtingDepth, true);
-            Moulding("Dado rail", MuralBottom - RailHeight / 2, RailHeight, RailDepth, true);
+            DadoRail.AddRange(Moulding("Dado rail", MuralBottom - RailHeight / 2, RailHeight, RailDepth, true));
             Moulding("Top rail", BandTop + RailHeight / 2, RailHeight, RailDepth, true);
             Moulding("Crown moulding", Height - CrownHeight / 2, CrownHeight, CrownDepth, false);
             foreach ((float x, float z) in new[] { (xw, zs), (xw, Depth), (Width, Depth), (Width, zs) })
@@ -277,15 +281,25 @@ namespace StickerGame.Game
         /// A moulding's collider along every wall (centre height, height, depth out from the wall); broken by the door,
         /// it stops at the door frame.
         /// </summary>
-        void Moulding(string name, float y, float height, float depth, bool brokenByDoor)
+        Collider[] Moulding(string name, float y, float height, float depth, bool brokenByDoor)
         {
             const float P = PieceThickness;
             float xw = -P, xe = Width + P, zs = -P, zn = Depth + P;
-            Box(name + " north", new Vector3(Width / 2, y, zn - depth / 2), new Vector3(xe - xw, height, depth)).AddComponent<PastWallEdge>();
-            Box(name + " west", new Vector3(xw + depth / 2, y, Depth / 2), new Vector3(depth, height, zn - zs)).AddComponent<PastWallEdge>();
-            Box(name + " east", new Vector3(xe - depth / 2, y, Depth / 2), new Vector3(depth, height, zn - zs)).AddComponent<PastWallEdge>();
             float southEnd = brokenByDoor ? SouthMuralEnd : xe;
-            Box(name + " south", new Vector3((xw + southEnd) / 2, y, zs + depth / 2), new Vector3(southEnd - xw, height, depth)).AddComponent<PastWallEdge>();
+            GameObject[] boxes =
+            {
+                Box(name + " north", new Vector3(Width / 2, y, zn - depth / 2), new Vector3(xe - xw, height, depth)),
+                Box(name + " west", new Vector3(xw + depth / 2, y, Depth / 2), new Vector3(depth, height, zn - zs)),
+                Box(name + " east", new Vector3(xe - depth / 2, y, Depth / 2), new Vector3(depth, height, zn - zs)),
+                Box(name + " south", new Vector3((xw + southEnd) / 2, y, zs + depth / 2), new Vector3(southEnd - xw, height, depth))
+            };
+            var colliders = new Collider[boxes.Length];
+            for (int i = 0; i < boxes.Length; i++)
+            {
+                boxes[i].AddComponent<PastWallEdge>();
+                colliders[i] = boxes[i].GetComponent<Collider>();
+            }
+            return colliders;
         }
 
         /// <summary>

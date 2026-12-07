@@ -174,6 +174,8 @@ namespace StickerGame.Game
                 collider.size = new Vector3(box.width, box.height, PieceArt.Thickness);
                 collider.contactOffset = 0.003f;
                 Physics.IgnoreCollision(collider, _player);
+                foreach (Collider rail in _room.DadoRail)
+                    Physics.IgnoreCollision(collider, rail);
             }
             _pieces[piece.Id] = view;
             return view;
@@ -505,8 +507,8 @@ namespace StickerGame.Game
         /// <summary>
         /// How a knocked-off sticker leaves its wall: its velocity and spin (world space). It pitches a little bottom
         /// first (its top tips back toward the wall, its front turns up), so it tends to land face up; left alone, its
-        /// top tipping away from the wall and its bottom catching on the rail turned most face down. A little random
-        /// roll about the outward axis keeps the falls varied.
+        /// top tipping away from the wall turned most face down. A little random roll about the outward axis keeps the
+        /// falls varied.
         /// </summary>
         /// <summary>The face-up pitch a knocked-off sticker leaves its wall with (rad/s, ±30%).</summary>
         const float KnockOffPitch = 1.5f;

@@ -29,19 +29,23 @@ namespace StickerGame.Game
         const float InspectStickDegreesPerSecond = 180f;
         /// <summary>
         /// The held stack, in the hand's space (PlayerRig.Hand: at the eyes, turning with the body, not tilting with the
-        /// view; metres, x right, y up, z ahead). Items are held at their true size. The selected one is on top, facing
+        /// view; metres, x right, y up, z ahead). Items are held at their true size, as seen by the held items' camera
+        /// (its field of view fixed, PlayerRig.HeldFieldOfView, so the stack looks the same at any field of view). The selected one is on top, facing
         /// the eyes and tipped back a little, hung by its top-left corner (of its turned outline's box) at
         /// StackCorner, a share of the half view toward the right and up, when looking straight ahead, so the top
         /// item fills the right third of the screen; a wide or tall one runs off the screen's right or bottom edge
-        /// (looking down shows the rest). The items below fan out behind it, each a step further left, higher and back,
-        /// and turned a little more, so a slice of each one's picture shows above the top item's, however tall it is.
+        /// (looking down shows the rest). The items below fan out behind it, each a step further right, lower and back,
+        /// and turned a little more, so a slice of each one's picture shows. The whole stack swings down round the eyes by
+        /// StackFollow of the view's pitch (up when looking up), so looking all the way down still shows about half the
+        /// top item.
         /// </summary>
         const float HoldDistance = 0.7f;
         static readonly Vector2 StackCorner = new Vector2(0.3f, 0.05f);
         const float StackTilt = 12f;
         /// <summary>From one item to the next one below it, in the top item's plane (x, y) and behind it (z, more than a piece's thickness).</summary>
-        static readonly Vector3 FanStep = new Vector3(-0.08f, 0.06f, 0.1f);
-        const float FanTurn = 5f;
+        static readonly Vector3 FanStep = new Vector3(0.08f, -0.06f, 0.1f);
+        const float FanTurn = -5f;
+        const float StackFollow = 0.4f;
         /// <summary>Inspecting: the item's centre this far ahead, so its farthest point reaches this share of the half view.</summary>
         const float InspectFill = 0.6f;
         const float MinInspectDistance = 0.12f;
@@ -1080,8 +1084,10 @@ namespace StickerGame.Game
 
             Camera eye = _player.Camera;
             Transform handSpace = _player.Hand;
-            float halfHeight = Mathf.Tan(eye.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float halfHeight = Mathf.Tan(PlayerRig.HeldFieldOfView * 0.5f * Mathf.Deg2Rad);
             var corner = new Vector3(StackCorner.x * halfHeight * eye.aspect, StackCorner.y * halfHeight, 1f) * HoldDistance;
+            Quaternion follow = Quaternion.Euler(StackFollow * _player.Pitch, 0f, 0f);
+            corner = follow * corner;
             Quaternion facing = Quaternion.LookRotation(corner) * Quaternion.Euler(StackTilt, 0f, 0f);
             for (int k = 0; k < hand.Count; k++)
             {
@@ -1350,14 +1356,14 @@ namespace StickerGame.Game
                         game._session.SelectSlot(1);
                         game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
                         break;
-                    case "hand-down": // the hand, looking down at the floor: the stack rises and shows from above
+                    case "hand-down": // the hand, looking as far down as the view goes: about half the top item still shows
                         Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.8f)), rotation: 1);
                         Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
                         Hold(game, LoosePieceNear(game, 2, new Vector2(0.3f, 0.5f)), rotation: 0);
                         Hold(game, LoosePieceNear(game, 3, new Vector2(0.6f, 0.4f)), rotation: 2);
                         Hold(game, LoosePieceNear(game, 1, new Vector2(0.2f, 0.3f)), rotation: 0);
                         game._session.SelectSlot(1);
-                        game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 40f);
+                        game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 80f);
                         break;
                     case "hand-pad": // the hand, with the controller as the last device used
                         Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 1);

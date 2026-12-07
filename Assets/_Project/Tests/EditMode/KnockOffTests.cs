@@ -7,8 +7,8 @@ using UnityEngine.SceneManagement;
 namespace StickerGame.Tests
 {
     /// <summary>
-    /// Physics of a sticker knocked off its wall (StickerViews.KnockOffLaunch), in an isolated scene: a wall, the band's
-    /// bottom rail, a floor and one slab like a piece's group (GroupView's body). It runs in a preview scene with its
+    /// Physics of a sticker knocked off its wall (StickerViews.KnockOffLaunch), in an isolated scene: a wall, a floor and
+    /// one slab like a piece's group (GroupView's body); loose pieces pass through the dado rail, so it isn't there. It runs in a preview scene with its
     /// own physics, so the project's physics settings stay untouched.
     /// </summary>
     public sealed class KnockOffTests
@@ -32,8 +32,6 @@ namespace StickerGame.Tests
             // The wall's face is the plane z = 0 (the wall behind it, at z > 0); the room is toward −z.
             Box("Wall", new Vector3(-3f, -1f, 0f), new Vector3(3f, 4f, 1f));
             Box("Floor", new Vector3(-3f, -1f, -4f), new Vector3(3f, 0f, 1f));
-            Box("Rail", new Vector3(-3f, Room.MuralBottom - Room.RailHeight, -Room.RailDepth),
-                new Vector3(3f, Room.MuralBottom, 0f));
 
             int faceUp = 0, faceDown = 0, onEdge = 0, trials = 0;
             foreach (float size in new[] { 0.12f, 0.2f, 0.3f })
