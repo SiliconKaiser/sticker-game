@@ -412,7 +412,7 @@ namespace StickerGame.Tests
         }
 
         [Test]
-        public void MisplacedStickerBlocksTheRightSpot()
+        public void PlacingIntoItsSpotKnocksOffMisplacedStickersInTheWay()
         {
             Session session = TestLevels.Room();
             Piece blocker = session.Pieces.First(p => p.HomeWall == 1 &&
@@ -428,17 +428,82 @@ namespace StickerGame.Tests
             PlacementPreview blocked = session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000);
             Assert.AreEqual(PlacementKind.Blocked, blocked.Kind);
             Assert.AreEqual(PlacementKind.Correct, blocked.BlockedSnap, "it says it's the piece's own spot");
-            int[] against = session.SnapNeighbors(blocked);
-            Assert.IsNotEmpty(against, "it says which placed pieces it belongs next to");
-            CollectionAssert.AreEquivalent(target.Neighbors.Where(n => session.GroupOfPiece(n).State == GroupState.Correct), against);
-            CollectionAssert.AreEqual(new[] { session.GroupOfPiece(blocker.Id).Id }, blocked.Blockers, "it says what's in the way");
-            Assert.IsFalse(session.Place(0, session.CenterMm(target.Centroid), 1000));
+            int blockerGroup = session.GroupOfPiece(blocker.Id).Id;
+            CollectionAssert.AreEqual(new[] { blockerGroup }, blocked.Blockers, "it says what's in the way");
+            Assert.IsTrue(blocked.Clearable, "only a misplaced sticker is in the way");
+            Assert.IsTrue(blocked.CanPlace);
+            session.DrainEvents();
 
-            // Peel the blocker off and the spot is free again.
-            Assert.IsTrue(session.Peel(session.GroupOfPiece(blocker.Id).Id));
-            session.SelectSlot(1); // the peeled one went in before the target
-            Assert.AreEqual(target.Id, session.GetGroup(session.SelectedGroup).Pieces[0]);
-            Assert.AreEqual(PlacementKind.Correct, session.PreviewPlacement(0, session.CenterMm(target.Centroid), 1000).Kind);
+            Assert.IsTrue(session.Place(0, session.CenterMm(target.Centroid), 1000));
+            Assert.AreEqual(GroupState.Correct, session.GroupOfPiece(target.Id).State);
+            Assert.AreEqual(GroupState.Loose, session.GetGroup(blockerGroup).State, "the blocker fell off");
+            Assert.AreEqual(-1, session.GetGroup(blockerGroup).Wall);
+            Assert.IsFalse(blocker.Cells.Any(c => session.PieceAt(0, session.CenterMm(c)) == blocker.Id), "it no longer covers the wall");
+            List<GameEvent> events = session.DrainEvents();
+            Assert.AreEqual(GameEventKind.KnockedOff, events[0].Kind, "knocked off first, then placed");
+            Assert.AreEqual(blockerGroup, events[0].Group);
+            Assert.AreEqual(0, events[0].Wall);
+            Assert.AreEqual(GameEventKind.PlacedCorrect, events[1].Kind);
+
+            // It can be picked up again like any loose piece.
+            Assert.IsTrue(session.PickUp(blockerGroup, 0));
+        }
+
+        [Test]
+        public void ACorrectlyPlacedPieceInTheWayBlocksAndNothingIsKnockedOff()
+        {
+            Session session = TestLevels.Room();
+            const int wall = 0;
+            WallSpec spec = session.Walls[wall];
+            // A misplaced piece a, and its neighbor b's join spot next to it overlapping a correctly placed piece.
+            foreach (Piece a in TestLevels.LoosePieces(session, wall))
+            foreach (int bId in a.Neighbors)
+            {
+                Piece b = session.Pieces[bId];
+                if (session.GroupOfPiece(b.Id).State != GroupState.Loose)
+                    continue;
+                for (int dy = -12; dy <= 12; dy += 2)
+                for (int dx = -12; dx <= 12; dx += 2)
+                {
+                    if (dx * dx + dy * dy < 8 * 8) // beyond snapping to their own spots
+                        continue;
+                    var shift = new Int2(dx, dy);
+                    bool aFits = a.Cells.All(c => spec.IsMural(c + shift) && session.PieceAt(wall, session.CenterMm(c + shift)) < 0);
+                    bool bOverCorrect = b.Cells.All(c => spec.IsMural(c + shift)) && b.Cells.Any(c =>
+                    {
+                        int under = session.PieceAt(wall, session.CenterMm(c + shift));
+                        return under >= 0 && session.GroupOfPiece(under).State == GroupState.Correct;
+                    });
+                    if (!aFits || !bOverCorrect)
+                        continue;
+
+                    TestLevels.Hold(session, a, rotation: 0);
+                    Int2 aimA = session.CenterMm(a.Centroid + shift);
+                    if (session.PreviewPlacement(wall, aimA, 1000).Kind != PlacementKind.Misplaced)
+                    {
+                        session.Release();
+                        continue;
+                    }
+                    Assert.IsTrue(session.Place(wall, aimA, 1000));
+                    TestLevels.Hold(session, b, rotation: 0);
+                    PlacementPreview preview = session.PreviewPlacement(wall, session.CenterMm(b.Centroid + shift), 1000);
+                    if (preview.Kind == PlacementKind.Blocked && preview.BlockedSnap == PlacementKind.Join)
+                    {
+                        Assert.That(preview.Blockers, Has.Some.Matches<int>(id => session.GetGroup(id).State == GroupState.Correct));
+                        Assert.IsFalse(preview.Clearable, "a correctly placed piece never moves");
+                        Assert.IsFalse(preview.CanPlace);
+                        session.DrainEvents();
+                        Assert.IsFalse(session.Place(wall, session.CenterMm(b.Centroid + shift), 1000));
+                        Assert.IsEmpty(session.DrainEvents(), "nothing happened");
+                        Assert.IsTrue(preview.Blockers.All(id => session.GetGroup(id).IsOnWall), "nothing was knocked off");
+                        return;
+                    }
+                    session.Release();
+                    Assert.IsTrue(session.Peel(session.GroupOfPiece(a.Id).Id));
+                    session.Release();
+                }
+            }
+            Assert.Fail("No join spot over a correctly placed piece.");
         }
 
         [Test]
@@ -568,15 +633,12 @@ namespace StickerGame.Tests
             CollectionAssert.AreEqual(new[] { blocker.Id }, preview.Blockers);
             Assert.AreEqual(PlacementKind.Join, preview.BlockedSnap);
             CollectionAssert.AreEqual(new[] { pair.Id }, preview.JoinGroups, "it says which group it would join");
-            CollectionAssert.Contains(session.SnapNeighbors(preview), a.Id, "and which of its pieces it sits against");
-            Assert.That(session.SnapNeighbors(preview), Is.All.Matches<int>(id => b.Neighbors.Contains(id) && pair.Pieces.Contains(id)));
-            Assert.IsFalse(session.Place(0, aim, 1000));
+            Assert.IsTrue(preview.Clearable);
 
-            // Peeling the blocker off lets it join.
-            session.SelectSlot(0);
-            Assert.IsTrue(session.Peel(blocker.Id));
-            session.SelectSlot(1); // the peeled one went in before it
-            Assert.AreEqual(PlacementKind.Join, session.PreviewPlacement(0, aim, 1000).Kind);
+            // Placing knocks the blocker off and joins.
+            Assert.IsTrue(session.Place(0, aim, 1000));
+            Assert.AreEqual(GroupState.Loose, blocker.State);
+            Assert.AreSame(session.GroupOfPiece(a.Id), session.GroupOfPiece(b.Id), "a and b joined");
         }
 
         [Test]

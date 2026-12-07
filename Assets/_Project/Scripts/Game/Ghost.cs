@@ -9,7 +9,8 @@ namespace StickerGame.Game
 {
     /// <summary>
     /// The placement preview on the wall: the held item's slabs, see-through, where they would go. White = sticks here
-    /// (not its spot), pulsing green = snaps (its own spot, or onto pieces it belongs with), red = can't go here. Where
+    /// (not its spot), pulsing green = snaps (its own spot, or onto pieces it belongs with), pulsing amber = snaps and
+    /// knocks the misplaced stickers in the way off the wall, red = can't go here. Where
     /// a piece in the way hides it, it shows through faintly (Ghost.shader). A snap, also one that something is in the
     /// way of, makes the outline it would share with the pieces it snaps to glow.
     /// </summary>
@@ -23,6 +24,7 @@ namespace StickerGame.Game
         static readonly Color Free = new Color(1f, 1f, 1f, 0.5f);
         static readonly Color Snap = new Color(0.35f, 1f, 0.5f, 0.7f);
         static readonly Color Blocked = new Color(1f, 0.2f, 0.15f, 0.55f);
+        static readonly Color Clears = new Color(1f, 0.68f, 0.2f, 0.7f);
         static readonly Color GlowColor = new Color(0.55f, 1f, 0.6f);
 
         readonly MuralArt[] _murals;
@@ -77,10 +79,15 @@ namespace StickerGame.Game
                 case PlacementKind.Correct:
                 case PlacementKind.Join:
                     tint = Snap;
-                    tint.a = 0.55f + 0.25f * Mathf.Sin(Time.time * 7f);
+                    tint.a = 0.3f + 0.5f * Blink.Wave;
                     strength = 0.3f;
                     // A little pop when the snap is first found.
                     scale = 1f + 0.06f * Mathf.Exp(-age * 10f) * Mathf.Sin(age * 30f);
+                    break;
+                case PlacementKind.Blocked when preview.Clearable:
+                    tint = Clears;
+                    tint.a = 0.3f + 0.5f * Blink.Wave;
+                    strength = 0.3f;
                     break;
                 case PlacementKind.Misplaced:
                     tint = Free;
@@ -122,7 +129,7 @@ namespace StickerGame.Game
                     _snapTo.UnionWith(session.GetGroup(id).Pieces);
 
             // Fades in with the snap, then breathes.
-            float strength = Mathf.Clamp01(age * 6f) * (0.6f + 0.25f * Mathf.Sin(Time.time * 6f));
+            float strength = Mathf.Clamp01(age * 6f) * (0.35f + 0.5f * Blink.Wave);
             foreach ((int pieceId, MeshRenderer renderer, Material material) in _glows)
             {
                 Texture2D texture = _snapTo.Count > 0 ? GlowTexture(session, pieceId) : null;

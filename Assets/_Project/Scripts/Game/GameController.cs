@@ -364,6 +364,7 @@ namespace StickerGame.Game
                 return;
 
             CountFrame();
+            _views.FreezeResting();
             TrackPointer();
             TrackInputDevice();
             if (_introTime >= 0f)
@@ -457,23 +458,24 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// For a snap, makes the stuck pieces it would sit against pulse green, so the player sees which pieces it belongs
-        /// with, and (when blocked) the stickers in the way pulse red (like the ghost there), so the player sees what to
-        /// peel off. Clears the pieces that no longer pulse.
+        /// For a blocked snap, makes the stickers in the way pulse: amber for misplaced ones (placing knocks them off,
+        /// when only those are in the way), red for correctly placed ones (they never move, so nothing happens). Clears
+        /// the pieces that no longer pulse.
         /// </summary>
         void HighlightSnap(PlacementPreview preview)
         {
-            // A slow, gentle pulse (about 0.8 per second, strength 0.3-0.48), noticeable without strobing.
-            float alpha = 0.3f + 0.18f * (0.5f + 0.5f * Mathf.Sin(Time.time * 5f));
+            // A slow, gentle pulse (strength 0.12-0.26), noticeable without strobing.
+            float alpha = 0.12f + 0.14f * Blink.Wave;
             var colors = new Dictionary<int, Color>();
             if (preview.HasPose)
-            {
-                foreach (int pieceId in _session.SnapNeighbors(preview))
-                    colors[pieceId] = new Color(0.35f, 1f, 0.45f, alpha);
                 foreach (int groupId in preview.Blockers)
-                    foreach (int pieceId in _session.GetGroup(groupId).Pieces)
-                        colors[pieceId] = new Color(1f, 0.15f, 0.1f, alpha);
-            }
+                {
+                    Group blocker = _session.GetGroup(groupId);
+                    Color color = blocker.State == GroupState.Correct ? LockedBlocker : LooseBlocker;
+                    color.a = alpha;
+                    foreach (int pieceId in blocker.Pieces)
+                        colors[pieceId] = color;
+                }
             foreach (int pieceId in _highlighted)
                 if (!colors.ContainsKey(pieceId))
                     _views.Piece(pieceId).Material.SetColor(HighlightId, Color.clear);
@@ -486,6 +488,8 @@ namespace StickerGame.Game
         }
 
         static readonly int HighlightId = Shader.PropertyToID("_Highlight");
+        static readonly Color LooseBlocker = new Color(1f, 0.62f, 0.18f);
+        static readonly Color LockedBlocker = new Color(0.95f, 0.22f, 0.16f);
 
         /// <summary>
         /// The pause menu and capturing the mouse. Escape or Start (or losing the mouse, e.g. to another window) opens
@@ -1002,6 +1006,10 @@ namespace StickerGame.Game
                     case GameEventKind.Peeled:
                         _views.Hold(e.Group, _player.Hand);
                         Sound("peel", 0.7f);
+                        break;
+                    case GameEventKind.KnockedOff:
+                        _views.KnockOff(e.Group, -_room.WallFrames[e.Wall].forward);
+                        Sound("peel", 0.5f);
                         break;
                     case GameEventKind.PlacedMisplaced:
                         _views.PoseOnWall(e.Group);

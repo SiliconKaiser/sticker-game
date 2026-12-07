@@ -186,10 +186,56 @@ namespace StickerGame.GameEditor
 
             var floor = new MeshBuilder(FloorTile);
             floor.Quad(new Vector3(xw, 0, zs), new Vector3(xe, 0, zs), new Vector3(xe, 0, zn), new Vector3(xw, 0, zn), Vector3.up);
+            // On under the door to its back, so the gap in front of the door has a floor.
+            floor.Quad(new Vector3(room.DoorLeft, 0, zs - DoorRecess), new Vector3(room.DoorRight, 0, zs - DoorRecess),
+                new Vector3(room.DoorRight, 0, zs), new Vector3(room.DoorLeft, 0, zs), Vector3.up);
             look.Add("Floor", floor, look.Textured("Floor", "floor", 0.35f));
             var ceiling = new MeshBuilder(CeilingTile);
             ceiling.Quad(new Vector3(xw, H, zs), new Vector3(xe, H, zs), new Vector3(xe, H, zn), new Vector3(xw, H, zn), Vector3.down);
             look.Add("Ceiling", ceiling, look.Textured("Ceiling", "ceiling", 0.05f));
+            BuildShell(look, room);
+        }
+
+        /// <summary>How far the door's back is behind the wall's face.</summary>
+        const float DoorRecess = 0.06f;
+
+        /// <summary>
+        /// The room's outside: faces Room.Thickness behind the walls, floor and ceiling, facing out, with the windows'
+        /// openings left open (their reveals line the holes). Never seen, and not lightmapped itself, but it makes the
+        /// walls, floor and ceiling solid for the lightmapper. Without it the room was a shell of single faces in an
+        /// open, sunlit world: lightmap texels on thin trim and along every seam reach a little past the face they
+        /// belong to, and the part outside the room saw the open sky, so corners, rails and door jambs came out too bright
+        /// (light leaking). Now such a sample lands inside a wall, sees only back faces, and is replaced by its
+        /// neighbours'.
+        /// </summary>
+        static void BuildShell(Look look, Room room)
+        {
+            const float P = Room.PieceThickness, T = Room.Thickness;
+            float x0 = -P - T, x1 = room.Width + P + T, z0 = -P - T, z1 = room.Depth + P + T, y0 = -T, y1 = Room.Height + T;
+            var shell = new MeshBuilder(PlasterTile);
+            shell.Quad(new Vector3(x0, y0, z0), new Vector3(x0, y0, z1), new Vector3(x0, y1, z1), new Vector3(x0, y1, z0), Vector3.left);
+            shell.Quad(new Vector3(x1, y0, z0), new Vector3(x1, y0, z1), new Vector3(x1, y1, z1), new Vector3(x1, y1, z0), Vector3.right);
+            shell.Rect(x0, x1, y0, y1, z0, Vector3.back);
+            shell.Quad(new Vector3(x0, y0, z0), new Vector3(x1, y0, z0), new Vector3(x1, y0, z1), new Vector3(x0, y0, z1), Vector3.down);
+            shell.Quad(new Vector3(x0, y1, z0), new Vector3(x1, y1, z0), new Vector3(x1, y1, z1), new Vector3(x0, y1, z1), Vector3.up);
+            // North, outside the windows' reveals (which end at the wall's back, Room.Thickness behind its face).
+            float r = Room.WindowWidth / 2;
+            shell.Rect(x0, x1, y0, Room.WindowSill, z1, Vector3.forward);
+            shell.Rect(x0, x1, Room.WindowTop, y1, z1, Vector3.forward);
+            float from = x0;
+            foreach (float c in room.WindowCenters)
+            {
+                shell.Rect(from, c - r, Room.WindowSill, Room.WindowTop, z1, Vector3.forward);
+                from = c + r;
+                var arch = new Arch(c, r);
+                for (int i = 0; i < Arch.Steps; i++)
+                {
+                    Vector3 a = arch.Point(i, z1), b = arch.Point(i + 1, z1);
+                    shell.Quad(a, b, new Vector3(b.x, Room.WindowTop, z1), new Vector3(a.x, Room.WindowTop, z1), Vector3.forward);
+                }
+            }
+            shell.Rect(from, x1, Room.WindowSill, Room.WindowTop, z1, Vector3.forward);
+            look.Add("Shell", shell, look.Material("Plaster")).scaleInLightmap = 0f; // still blocks light; gets none
         }
 
         /// <summary>
@@ -275,15 +321,15 @@ namespace StickerGame.GameEditor
             float l = room.DoorLeft, r = room.DoorRight, top = Room.DoorTop, c = Room.DoorCasing;
             float z = -Room.PieceThickness; // the wall
             var door = new MeshBuilder(WoodTile, woodGrain: true);
-            door.Box(new Vector3(l, 0, z - 0.06f), new Vector3(r, top, z - 0.02f));
+            door.Box(new Vector3(l, 0, z - DoorRecess), new Vector3(r, top, z - 0.02f));
             look.Add("Door", door, look.Textured("Door wood", "wood", 0.5f, DoorStain));
             var trim = new MeshBuilder(WoodTile, woodGrain: true);
             trim.Box(new Vector3(l - c, 0, z), new Vector3(l, top + c, 0f));
             trim.Box(new Vector3(r, 0, z), new Vector3(r + c, top + c, 0f));
             trim.Box(new Vector3(l, top, z), new Vector3(r, top + c, 0f));
-            trim.Box(new Vector3(l, 0, z - 0.06f), new Vector3(l + 0.005f, top, z)); // jambs
-            trim.Box(new Vector3(r - 0.005f, 0, z - 0.06f), new Vector3(r, top, z));
-            trim.Box(new Vector3(l, top - 0.005f, z - 0.06f), new Vector3(r, top, z));
+            trim.Box(new Vector3(l, 0, z - DoorRecess), new Vector3(l + 0.005f, top, z)); // jambs
+            trim.Box(new Vector3(r - 0.005f, 0, z - DoorRecess), new Vector3(r, top, z));
+            trim.Box(new Vector3(l, top - 0.005f, z - DoorRecess), new Vector3(r, top, z));
             foreach ((float y0, float y1) in new[] { (0.25f, 0.95f), (1.15f, 1.85f) })
                 trim.Box(new Vector3(l + 0.12f, y0, z - 0.025f), new Vector3(r - 0.12f, y1, z - 0.015f));
             look.Add("Door frame", trim, look.Material("Trim wood"));
@@ -568,7 +614,7 @@ namespace StickerGame.GameEditor
                 return m;
             }
 
-            public void Add(string name, MeshBuilder builder, Material material, bool lightmapped = true, bool smoothNormals = false)
+            public MeshRenderer Add(string name, MeshBuilder builder, Material material, bool lightmapped = true, bool smoothNormals = false)
             {
                 Mesh mesh = builder.ToMesh(name, smoothNormals);
                 if (lightmapped)
@@ -587,6 +633,7 @@ namespace StickerGame.GameEditor
                     renderer.shadowCastingMode = ShadowCastingMode.Off;
                     renderer.receiveGI = ReceiveGI.LightProbes;
                 }
+                return renderer;
             }
         }
 

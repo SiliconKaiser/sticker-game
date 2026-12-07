@@ -63,6 +63,12 @@ namespace StickerGame.Game
         public Transform Transform => Root.transform;
 
         /// <summary>
+        /// A loose group that came to rest, frozen in place (kinematic) until something under it goes (see
+        /// StickerViews.FreezeResting).
+        /// </summary>
+        public bool Resting { get; private set; }
+
+        /// <summary>
         /// Hands the group to the code that poses it. Interpolation is only for flying after a toss: while it's on,
         /// physics owns the transform and ignores direct moves (a stuck sticker would stay where the hand was).
         /// </summary>
@@ -70,10 +76,18 @@ namespace StickerGame.Game
         {
             Body.isKinematic = true;
             Body.interpolation = RigidbodyInterpolation.None;
+            Resting = false;
+        }
+
+        public void Freeze()
+        {
+            MakeKinematic();
+            Resting = true;
         }
 
         public void MakeDynamic(Vector3 velocity, Vector3 angularVelocity)
         {
+            Resting = false;
             Body.isKinematic = false;
             Body.interpolation = RigidbodyInterpolation.Interpolate;
             Body.linearVelocity = velocity;
@@ -224,7 +238,7 @@ namespace StickerGame.Game
         public void Hold(int groupId, Transform hand)
         {
             GroupView view = Get(groupId);
-            WakeTouching(view);
+            ThawResting(view);
             view.MakeKinematic();
             view.Transform.SetParent(hand, true);
             SetHeld(view, true);
@@ -233,26 +247,52 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Wakes the loose pieces touching a group that is about to leave (picked up): one resting on it falls when it's
-        /// gone, instead of sleeping on in the air.
+        /// Loose groups that have come to rest (physics put them to sleep) are frozen: made kinematic, so they stay
+        /// exactly where they lie. Asleep they would still be one physics island with every piece they touch, and taking
+        /// any piece of a pile woke the whole pile, which settled again by a millimetre here and a degree there: nearby
+        /// pieces twitched. A frozen piece is thawed only when something it rests on leaves (ThawResting). Call once a
+        /// frame.
         /// </summary>
-        void WakeTouching(GroupView view)
+        public void FreezeResting()
+        {
+            foreach (GroupView view in LooseViews())
+                if (!view.Body.isKinematic && view.Body.IsSleeping())
+                    view.Freeze();
+        }
+
+        /// <summary>
+        /// Thaws the frozen pieces resting on a group that is about to leave (picked up), and those resting on them, and
+        /// so on, so they fall when it's gone instead of hanging in the air. Pieces beside or below stay frozen.
+        /// </summary>
+        void ThawResting(GroupView leaving)
         {
             Physics.SyncTransforms();
-            foreach (PieceView piece in view.Pieces)
+            var queue = new Queue<GroupView>();
+            queue.Enqueue(leaving);
+            while (queue.Count > 0)
             {
-                Transform t = piece.transform;
-                foreach (BoxCollider box in piece.Colliders)
+                GroupView view = queue.Dequeue();
+                float below = view.Body.worldCenterOfMass.y;
+                foreach (PieceView piece in view.Pieces)
                 {
-                    if (!box.enabled || box.isTrigger)
-                        continue;
-                    Vector3 half = Vector3.Scale(box.size, t.lossyScale) / 2f + Vector3.one * 0.01f;
-                    foreach (Collider other in Physics.OverlapBox(t.TransformPoint(box.center), half, t.rotation, ~0,
-                                 QueryTriggerInteraction.Ignore))
+                    Transform t = piece.transform;
+                    foreach (BoxCollider box in piece.Colliders)
                     {
-                        Rigidbody body = other.attachedRigidbody;
-                        if (body != null && body != view.Body && !body.isKinematic)
-                            body.WakeUp();
+                        if (!box.enabled || box.isTrigger)
+                            continue;
+                        Vector3 half = Vector3.Scale(box.size, t.lossyScale) / 2f + Vector3.one * 0.01f;
+                        foreach (Collider other in Physics.OverlapBox(t.TransformPoint(box.center), half, t.rotation, ~0,
+                                     QueryTriggerInteraction.Ignore))
+                        {
+                            if (!other.TryGetComponent(out PieceView touching))
+                                continue;
+                            GroupView above = touching.Group;
+                            if (above == view || !above.Resting || above.Body.worldCenterOfMass.y <= below + 0.002f)
+                                continue;
+                            above.MakeDynamic(Vector3.zero, Vector3.zero);
+                            above.Body.WakeUp();
+                            queue.Enqueue(above);
+                        }
                     }
                 }
             }
@@ -443,6 +483,23 @@ namespace StickerGame.Game
             SetHeld(view, false);
             SetLoosePhysics(view);
             view.MakeDynamic(velocity, Vector3.zero);
+            ListenForLanding(view.Root);
+        }
+
+        /// <summary>
+        /// A sticker knocked off its wall: it comes away from the wall (<paramref name="outward"/>, into the room) with a
+        /// little tumble and falls where physics takes it.
+        /// </summary>
+        public void KnockOff(int groupId, Vector3 outward)
+        {
+            GroupView view = Get(groupId);
+            view.Transform.SetParent(_parent, true);
+            view.Body.position = view.Transform.position;
+            view.Body.rotation = view.Transform.rotation;
+            SetLoosePhysics(view);
+            Vector3 spin = Vector3.Cross(Vector3.up, outward).normalized * UnityEngine.Random.Range(-2f, 2f) +
+                           outward * UnityEngine.Random.Range(-1.5f, 1.5f);
+            view.MakeDynamic(outward * 0.6f + Vector3.up * 0.3f, spin);
             ListenForLanding(view.Root);
         }
 

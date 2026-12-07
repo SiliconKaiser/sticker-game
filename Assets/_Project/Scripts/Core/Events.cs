@@ -12,6 +12,8 @@ namespace StickerGame.Core
         /// <summary>A held item joined misplaced groups on the wall; Group is the surviving group.</summary>
         Joined,
         PlacedCorrect,
+        /// <summary>A misplaced group was knocked off its wall (Wall) by a sticker snapping into its spot; it's loose now.</summary>
+        KnockedOff,
         SectionCompleted,
         AllCompleted,
         /// <summary>The selection or a held item's rotation changed.</summary>

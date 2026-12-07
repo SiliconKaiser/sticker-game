@@ -17,7 +17,8 @@ namespace StickerGame.Core
         Correct,
         /// <summary>
         /// The aim found its own spot (or the spot next to misplaced pieces it belongs with), but something is in the
-        /// way: PlacementPreview.Blockers lists the stuck groups that overlap it.
+        /// way: PlacementPreview.Blockers lists the stuck groups that overlap it. When only misplaced stickers are in
+        /// the way (PlacementPreview.Clearable), placing knocks them off the wall and snaps it in.
         /// </summary>
         Blocked,
         /// <summary>Overlaps stickers or leaves open wall (past the wall's ends, onto furniture or a window).</summary>
@@ -40,12 +41,21 @@ namespace StickerGame.Core
         public readonly int[] Blockers;
         /// <summary>For Blocked: the snap it would be if nothing were in the way (Correct or Join).</summary>
         public readonly PlacementKind BlockedSnap;
+        /// <summary>
+        /// For Blocked: only misplaced stickers are in the way and it fits once they're gone, so placing knocks them off
+        /// the wall (they fall, loose) and snaps it in. False when a correctly placed piece, the wall's edge, furniture
+        /// or a window is in the way.
+        /// </summary>
+        public readonly bool Clearable;
 
         public PlacementPreview(PlacementKind kind, int wall = -1, int rotation = 0, Int2 offset = default,
-            int[] joinGroups = null, int[] blockers = null, PlacementKind blockedSnap = PlacementKind.None)
+            int[] joinGroups = null, int[] blockers = null, PlacementKind blockedSnap = PlacementKind.None,
+            bool clearable = false)
         {
             if ((kind == PlacementKind.Blocked) != (blockedSnap == PlacementKind.Correct || blockedSnap == PlacementKind.Join))
                 throw new ArgumentException($"A {kind} preview with blocked snap {blockedSnap}.");
+            if (clearable && (kind != PlacementKind.Blocked || blockers == null || blockers.Length == 0))
+                throw new ArgumentException($"A clearable {kind} preview needs stickers in the way.");
             Kind = kind;
             Wall = wall;
             Rotation = rotation;
@@ -53,10 +63,11 @@ namespace StickerGame.Core
             JoinGroups = joinGroups ?? Array.Empty<int>();
             Blockers = blockers ?? Array.Empty<int>();
             BlockedSnap = blockedSnap;
+            Clearable = clearable;
         }
 
         public bool CanPlace => Kind == PlacementKind.Misplaced || Kind == PlacementKind.Join ||
-                                Kind == PlacementKind.Correct;
+                                Kind == PlacementKind.Correct || Clearable;
 
         /// <summary>True when there is a pose to show a ghost at (valid or not).</summary>
         public bool HasPose => CanPlace || Kind == PlacementKind.Blocked || Kind == PlacementKind.Invalid;
@@ -579,8 +590,7 @@ namespace StickerGame.Core
             {
                 return Fits(held, wall, 0, Int2.Zero) == Fit.Ok
                     ? new PlacementPreview(PlacementKind.Correct, wall, 0, Int2.Zero)
-                    : new PlacementPreview(PlacementKind.Blocked, wall, 0, Int2.Zero, blockers: Blockers(held, wall, 0, Int2.Zero),
-                        blockedSnap: PlacementKind.Correct);
+                    : BlockedPreview(held, wall, 0, Int2.Zero, null, PlacementKind.Correct);
             }
 
             // Next to a misplaced group it belongs with.
@@ -610,8 +620,7 @@ namespace StickerGame.Core
                 if (FitsSizeLimit(held, joins))
                     return Fits(held, wall, rotation, nearest.Offset) == Fit.Ok
                         ? new PlacementPreview(PlacementKind.Join, wall, rotation, nearest.Offset, joins.ToArray())
-                        : new PlacementPreview(PlacementKind.Blocked, wall, rotation, nearest.Offset, joins.ToArray(),
-                            Blockers(held, wall, rotation, nearest.Offset), PlacementKind.Join);
+                        : BlockedPreview(held, wall, rotation, nearest.Offset, joins.ToArray(), PlacementKind.Join);
             }
 
             // Exactly where aimed.
@@ -619,6 +628,16 @@ namespace StickerGame.Core
             return Fits(held, wall, rotation, offset) == Fit.Ok
                 ? new PlacementPreview(PlacementKind.Misplaced, wall, rotation, offset)
                 : new PlacementPreview(PlacementKind.Invalid, wall, rotation, offset);
+        }
+
+        /// <summary>A snap spot that something is in the way of; clearable when only misplaced stickers are.</summary>
+        PlacementPreview BlockedPreview(Group held, int wall, int rotation, Int2 offset, int[] joins, PlacementKind snap)
+        {
+            int[] blockers = Blockers(held, wall, rotation, offset);
+            bool clearable = blockers.Length > 0 && Fits(held, wall, rotation, offset, blockers) == Fit.Ok;
+            foreach (int id in blockers)
+                clearable &= _groups[id].State == GroupState.Misplaced;
+            return new PlacementPreview(PlacementKind.Blocked, wall, rotation, offset, joins, blockers, snap, clearable);
         }
 
         /// <summary>
@@ -647,30 +666,6 @@ namespace StickerGame.Core
         /// <summary>How far to move the span [lo, hi] to bring it inside [min, max] (its low end wins if it can't fit).</summary>
         static int ShiftInside(int lo, int hi, int min, int max) => lo < min ? min - lo : hi > max ? max - hi : 0;
 
-        /// <summary>
-        /// The pieces (sorted ids) a snap would put the selected item against: for its own spot (Correct, or Blocked
-        /// with BlockedSnap Correct), the correctly placed pieces next to it; for a join (Join, or a blocked one), the
-        /// pieces of the joined groups next to it. Empty for anything else.
-        /// </summary>
-        public int[] SnapNeighbors(PlacementPreview preview)
-        {
-            PlacementKind snap = preview.Kind == PlacementKind.Blocked ? preview.BlockedSnap : preview.Kind;
-            if (snap != PlacementKind.Correct && snap != PlacementKind.Join)
-                return Array.Empty<int>();
-            var found = new SortedSet<int>();
-            foreach (int id in GetGroup(SelectedGroup).Pieces)
-                foreach (int neighbor in _pieces[id].Neighbors)
-                {
-                    int group = _groupOfPiece[neighbor];
-                    if (snap == PlacementKind.Correct ? _groups[group].State == GroupState.Correct
-                            : Array.IndexOf(preview.JoinGroups, group) >= 0)
-                        found.Add(neighbor);
-                }
-            var ids = new int[found.Count];
-            found.CopyTo(ids);
-            return ids;
-        }
-
         /// <summary>Whether a piece of the group shares a cell edge (in the finished mural) with a correctly placed piece.</summary>
         public bool TouchesCorrect(Group group)
         {
@@ -681,7 +676,10 @@ namespace StickerGame.Core
             return false;
         }
 
-        /// <summary>Sticks the selected item as PreviewPlacement describes (aim in wall mm); false when it can't go there.</summary>
+        /// <summary>
+        /// Sticks the selected item as PreviewPlacement describes (aim in wall mm); false when it can't go there. A
+        /// clearable blocked snap first knocks the misplaced stickers in the way off the wall (KnockedOff: they're loose).
+        /// </summary>
         public bool Place(int wall, Int2 aim, int distanceMm)
         {
             PlacementPreview preview = PreviewPlacement(wall, aim, distanceMm);
@@ -690,7 +688,14 @@ namespace StickerGame.Core
 
             Group held = GetGroup(_hand[SelectedSlot]);
             RemoveFromHand(held);
-            switch (preview.Kind)
+            PlacementKind kind = preview.Kind;
+            if (kind == PlacementKind.Blocked)
+            {
+                foreach (int id in preview.Blockers)
+                    KnockOff(GetGroup(id));
+                kind = preview.BlockedSnap;
+            }
+            switch (kind)
             {
                 case PlacementKind.Correct:
                     held.Rotation = 0;
@@ -730,6 +735,17 @@ namespace StickerGame.Core
                     throw new InvalidOperationException($"Unexpected placement {preview.Kind}.");
             }
             return true;
+        }
+
+        void KnockOff(Group group)
+        {
+            if (group.State != GroupState.Misplaced)
+                throw new InvalidOperationException($"Only misplaced stickers are knocked off, not group {group.Id} ({group.State}).");
+            int wall = group.Wall;
+            SetCover(group, wall, group.Rotation, group.Offset, stuck: false);
+            group.Wall = -1;
+            group.State = GroupState.Loose;
+            _events.Add(new GameEvent(GameEventKind.KnockedOff, group.Id, wall));
         }
 
         bool AllSectionsComplete()
@@ -816,10 +832,10 @@ namespace StickerGame.Core
 
         /// <summary>
         /// Whether a group fits at a pose: every cell on open wall (the mural, or free wall above or below it; no
-        /// edge, window or furniture under any part of it) and no cell overlapping a stuck cell. Squares that only
-        /// touch don't overlap.
+        /// edge, window or furniture under any part of it) and no cell overlapping a stuck cell (but those of the
+        /// <paramref name="ignored"/> groups). Squares that only touch don't overlap.
         /// </summary>
-        Fit Fits(Group group, int wall, int rotation, Int2 offset)
+        Fit Fits(Group group, int wall, int rotation, Int2 offset, int[] ignored = null)
         {
             WallArea area = _areas[wall];
             int cellMm = _config.CellMm;
@@ -837,7 +853,8 @@ namespace StickerGame.Core
                     if (cover == null)
                         continue;
                     foreach (StuckCell stuck in cover)
-                        if (Math.Abs(stuck.Center.X - center.X) < cellMm && Math.Abs(stuck.Center.Y - center.Y) < cellMm)
+                        if (Math.Abs(stuck.Center.X - center.X) < cellMm && Math.Abs(stuck.Center.Y - center.Y) < cellMm &&
+                            (ignored == null || Array.IndexOf(ignored, _groupOfPiece[stuck.PieceId]) < 0))
                             return Fit.Overlaps;
                 }
             }
