@@ -19,7 +19,7 @@ namespace StickerGame.Game
     {
     }
 
-    /// <summary>Marks a collider whose top can hold loose stickers (floor, bed, desk, shelf).</summary>
+    /// <summary>Marks a collider loose pieces rest on (floor, table): the scatter lays pieces clear of them.</summary>
     public sealed class SetDownSurface : MonoBehaviour
     {
     }
@@ -85,7 +85,7 @@ namespace StickerGame.Game
     /// to corner (on the south wall from the door's frame). The room is 3.8 m tall, with two arched windows above the
     /// band on the north wall.
     /// <para>
-    /// The pieces are PieceThickness (2 cm) thick wood and sit against the walls, so their fronts, the picture, lie
+    /// The pieces are PieceThickness (4 cm) thick wood and sit against the walls, so their fronts, the picture, lie
     /// PieceThickness in front of the walls: Width and Depth are the picture's box, and the walls stand PieceThickness
     /// outside it on every side. A wooden frame holds the band: the dado rail under it (the bottom row rests on it), the
     /// top rail over it, and in every corner a PieceThickness-square rail filling the corner, so the pictures on two
@@ -108,7 +108,7 @@ namespace StickerGame.Game
         public const float MuralBottom = 0.75f;
         public const float Thickness = 0.25f;
         /// <summary>The wooden pieces' thickness: the walls stand this far behind the picture.</summary>
-        public const float PieceThickness = 0.02f;
+        public const float PieceThickness = 0.04f;
         public const float DoorTop = 2.04f;
         /// <summary>The door frame's width (its depth is PieceThickness, flush with the picture).</summary>
         public const float DoorCasing = 0.05f;
@@ -117,11 +117,12 @@ namespace StickerGame.Game
         public const float WindowWidth = 1.1f, WindowSill = 2.15f, WindowSpring = 3.0f;
         public const float WindowTop = WindowSpring + WindowWidth / 2;
         /// <summary>
-        /// Mouldings: skirting (height, depth), the rails right under and over the band (height, depth; the dado rail's
-        /// flat top, deeper than a piece, is the ledge the band's bottom row rests on), crown.
+        /// Mouldings: skirting (height, depth), the rails right under and over the band (height, depth: as deep as a
+        /// piece, so their square edge along the band is flush with the picture; the dado rail's is the ledge the band's
+        /// bottom row rests on), crown.
         /// </summary>
         public const float SkirtingHeight = 0.175f, SkirtingDepth = 0.02f;
-        public const float RailHeight = 0.10f, RailDepth = 0.032f;
+        public const float RailHeight = 0.10f, RailDepth = PieceThickness;
         public const float CrownHeight = 0.17f, CrownDepth = 0.15f;
         /// <summary>Furniture this close to a wall must stay below the dado rail.</summary>
         const float NearWall = 0.3f;
@@ -133,7 +134,7 @@ namespace StickerGame.Game
         const float ObstacleReach = 0.06f, ObstacleMargin = 0.01f;
         /// <summary>How close to the walls scattered pieces' centres come (most pieces reach less than this from their centre).</summary>
         const float FloorWallGap = 0.16f;
-        /// <summary>Drop cloths' collider top: their wrinkles stay below it.</summary>
+        /// <summary>How high the drop cloths' wrinkles reach. The cloths are only drawn: pieces rest on the floor under them.</summary>
         public const float ClothTop = 0.01f;
 
         /// <summary>The picture's box (x and z); the walls are PieceThickness outside it.</summary>
@@ -289,20 +290,13 @@ namespace StickerGame.Game
 
         /// <summary>
         /// Two drop cloths on the floor and the work table; the corners stay clear, so nothing stands between the player
-        /// and the walls. Loose stickers start on the floor (the cloths and the table catch those that land on them) and
-        /// on the table.
+        /// and the walls. Loose pieces start on the floor and on the table. The cloths are only drawn (RoomBake): pieces
+        /// rest on the floor through them.
         /// </summary>
         void BuildFurnishings()
         {
             Cloths.Add(new ClothSpot(new Vector2(1.9f, 3.1f), new Vector2(2.3f, 1.6f), -8f));
             Cloths.Add(new ClothSpot(new Vector2(4.4f, 1.3f), new Vector2(1.9f, 1.4f), 14f));
-            foreach (ClothSpot cloth in Cloths)
-            {
-                var go = Box("Drop cloth", new Vector3(cloth.Center.x, ClothTop / 2, cloth.Center.y), new Vector3(cloth.Size.x, ClothTop, cloth.Size.y));
-                go.transform.rotation = Quaternion.Euler(0f, cloth.Yaw, 0f);
-                go.AddComponent<SetDownSurface>();
-            }
-
             var table = new PropSpot("table", new Vector3(3.6f, 0f, 3.0f), 90f, new Vector3(1.8f, 0.78f, 0.657f), true);
             Props.Add(table);
             foreach (PropSpot prop in Props)

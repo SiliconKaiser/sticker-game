@@ -65,7 +65,6 @@ namespace StickerGame.Game
             None,
             Wall,
             Loose,
-            Surface,
             Other
         }
 
@@ -318,8 +317,8 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Lays the loose pieces where the core scattered them, on the furniture or floor below each spot. A piece that
-        /// would overlap pieces already there rests on top of their colliders, so piles stack.
+        /// Lays the loose pieces where the core scattered them, on the furniture or floor below each spot (above any
+        /// piece already there), then lets physics settle them all before play starts: piles slide and tip into place.
         /// </summary>
         void Scatter()
         {
@@ -329,25 +328,18 @@ namespace StickerGame.Game
                 ScatterArea area = _room.ScatterAreas[spot.Surface];
                 float x = Mathf.Lerp(area.Min.x, area.Max.x, spot.UPermille / 1000f);
                 float z = Mathf.Lerp(area.Min.y, area.Max.y, spot.VPermille / 1000f);
-                LayOnPile(spot.Group, x, z, SurfaceBelow(new Vector3(x, Room.Height - 0.2f, z)), spot.YawDegrees);
+                _views.LayLoose(spot.Group, x, z, SurfaceBelow(new Vector3(x, Room.Height - 0.2f, z)), spot.YawDegrees);
             }
-            Physics.SyncTransforms();
+            float started = Time.realtimeSinceStartup;
+            _views.Settle(SettleSeconds);
+            Debug.Log($"[Sticker Game] Scatter settled in {Time.realtimeSinceStartup - started:F2} s.");
         }
 
-        /// <summary>
-        /// Lays a group flat on a surface at height y; if it would overlap pieces already lying there, it rests on top
-        /// of them instead.
-        /// </summary>
-        void LayOnPile(int group, float x, float z, float y, float yaw)
-        {
-            const float gap = 0.0002f;
-            _views.LayFlat(group, new Vector3(x, y + PieceArt.Thickness + gap, z), yaw);
-            Physics.SyncTransforms();
-            float top = _views.TopOfStickersUnder(group, y);
-            if (top > y)
-                _views.LayFlat(group, new Vector3(x, top + PieceArt.Thickness + gap, z), yaw);
-            Physics.SyncTransforms();
-        }
+        /// <summary>The most simulated time the scatter gets to come to rest before play.</summary>
+        const float SettleSeconds = 5f;
+        /// <summary>A loose piece this far outside the room (through the floor or a wall) is brought back.</summary>
+        const float RescueMargin = 0.3f;
+        float _nextRescueCheck;
 
         /// <summary>The height of the room or furniture surface below a point, ignoring stickers.</summary>
         static float SurfaceBelow(Vector3 from)
@@ -417,6 +409,14 @@ namespace StickerGame.Game
             {
                 _player.Turn(mouse * LookDegreesPerPixel + stick * StickDegreesPerSecond);
                 _player.Move(_controls.Move.ReadValue<Vector2>(), Time.deltaTime);
+            }
+
+            if (Time.time >= _nextRescueCheck)
+            {
+                _nextRescueCheck = Time.time + 0.5f;
+                int rescued = _views.Rescue(RescueMargin);
+                if (rescued > 0)
+                    Debug.LogWarning($"[Sticker Game] {rescued} loose piece(s) left the room and were brought back.");
             }
 
             Refresh();
@@ -815,9 +815,7 @@ namespace StickerGame.Game
                     return WallTarget(near, onWall, -_room.WallFrames[near].forward);
                 return new Target
                 {
-                    Kind = hit.collider.TryGetComponent(out SetDownSurface _) && hit.normal.y > 0.7f
-                        ? TargetKind.Surface
-                        : TargetKind.Other,
+                    Kind = TargetKind.Other,
                     Group = -1, Point = hit.point, Normal = hit.normal,
                     DistanceMm = Mathf.RoundToInt(hit.distance * 1000f)
                 };
@@ -910,9 +908,6 @@ namespace StickerGame.Game
                     if (_target.DistanceMm > _config.PickupReachMm)
                         return ReticleKind.Idle;
                     return _session.HandFull ? ReticleKind.HandFull : ReticleKind.Grab;
-                case TargetKind.Surface:
-                    // Free floor or table: a click puts the held sticker down there.
-                    return holding && _target.DistanceMm <= _config.PickupReachMm ? ReticleKind.Place : ReticleKind.Idle;
                 default:
                     return ReticleKind.Idle;
             }
@@ -943,15 +938,11 @@ namespace StickerGame.Game
                 case TargetKind.Loose:
                     if (_target.DistanceMm > _config.PickupReachMm)
                         return;
-                    // With full hands nothing is dropped to make room: only Drop or a click on free floor puts one down.
+                    // With full hands nothing is dropped to make room: only Drop lets one go.
                     if (_session.HandFull)
                         HandsFull();
                     else
                         _session.PickUp(_target.Group, SeenRotation(_target.Group));
-                    return;
-                case TargetKind.Surface:
-                    if (_session.SelectedSlot >= 0 && _target.DistanceMm <= _config.PickupReachMm)
-                        SetDown(_target.Point);
                     return;
             }
         }
@@ -968,15 +959,6 @@ namespace StickerGame.Game
                 return _session.GetGroup(groupId).Rotation;
             float counterClockwise = Mathf.Atan2(-up.x, up.y) * Mathf.Rad2Deg;
             return (Mathf.RoundToInt(counterClockwise / 90f) % 4 + 4) % 4;
-        }
-
-        void SetDown(Vector3 point)
-        {
-            int group = _session.Release();
-            if (group < 0)
-                return;
-            LayOnPile(group, point.x, point.z, point.y, _player.Yaw);
-            _sfx.Play("land", 0.25f);
         }
 
         /// <summary>A click that needs a free hand: a soft "no" and the held stack flashes.</summary>
@@ -1798,7 +1780,7 @@ namespace StickerGame.Game
                     }
                     session.Release();
                     game.ProcessEvents();
-                    game._views.LayFlat(a.Id, new Vector3(2f, 0.01f, 1.5f), 0f);
+                    game._views.LayLoose(a.Id, 2f, 1.5f, 0f, 0f);
                 }
                 game._player.SetPose(new Vector3(5.6f, 0f, 0.7f), -40f, 0f);
                 game._player.LookAt(new Vector3(1.5f, 1.0f, 4.6f));

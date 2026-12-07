@@ -55,7 +55,7 @@ exactly when they touch in the art (rounding can make cells meet at a four-way c
 third piece there) and fails if the two disagree. The room's size follows from the wall widths (`Room`).
 
 `outlines.py` reads the label maps back and writes `-outlines.bytes`: every piece's outline as a smooth polygon (and
-its triangles), for the game's 2 cm wooden pieces. The borders are traced along the pixel edges and split into chains
+its triangles), for the game's 4 cm wooden pieces. The borders are traced along the pixel edges and split into chains
 between junctions (three pieces, or the mural's edge, meeting; and the mural's corners); each chain is smoothed and
 simplified once (within 0.45 px), and both pieces along it use the same points, so neighbours fit exactly and the
 outlines tile the wall (it checks that). About 150 points per piece.

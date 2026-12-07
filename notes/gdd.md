@@ -56,9 +56,9 @@ No failure, no timer, no score, no pressure.
   (a wall's end, the free wall's top or bottom), the sticker is moved back just far enough to touch that edge, so you
   can keep looking up (even at the ceiling) and still stick it at the top. Only the outer rectangle does this;
   furniture, the window and other stickers still just block.
-- **Correct placement** is permanent: the piece can't be removed, and its **edges turn gold**.
+- **Correct placement** is permanent: the piece can't be removed, and its **edges turn flat matte black**.
 - **Misplaced** pieces sit against the wall just like correct ones, but their edges stay **plain wood** (as on the
-  floor and in the hand); they can be taken off and moved again. Seen straight on, the two look alike; the gold shows
+  floor and in the hand); they can be taken off and moved again. Seen straight on, the two look alike; the black shows
   on the edges seen at an angle.
 
 ### Snap hint
@@ -105,13 +105,16 @@ too big).
   stands against, and lit by their own fixed light (not the room's), also while inspected, so walking round doesn't
   change their sheen; tilting one while inspecting does.
 - Verbs: pick up, cycle, rotate, inspect (bring close and tilt to read texture), drop (leaves from the middle of the
-  view, full size, and falls a little forward), put
-  down on free floor or a table, stick to the wall, peel a misplaced sticker off.
+  view, full size, and falls a little forward), stick to the wall, take a misplaced piece off. There's **no putting
+  down** on the floor or a table: a held piece leaves the hand only by Drop or onto the wall.
 - **Full hands never drop anything by themselves:** clicking a loose piece with all 5 held says no (the stack flashes
-  amber). Only Drop or a click on free floor puts one down.
-- **Scattered** over the furniture and the whole floor, up to about 16 cm from the walls. Anything set down on the
-  floor or a table rests on top of stickers it would overlap, as at the start.
-- **Pieces are 2 cm thick wood**, cut along their outlines: the mural on the front, wood on the edges and back.
+  amber). Only Drop lets one go.
+- **Scattered** over the furniture and the whole floor, up to about 16 cm from the walls: each laid clear above
+  whatever is already there, then physics settles them all before play starts.
+- **Loose pieces are always physical:** they fall, tip and pile up, and they keep reacting: take away a piece that
+  props another up and that one topples. One that leaves the room (through the floor or a wall) is brought back,
+  dropping onto the floor nearby.
+- **Pieces are 4 cm thick wood**, cut along their outlines: the mural on the front, wood on the edges and back.
   The wood's grain runs up the mural, as if every piece were cut from one panel of vertical planks: a piece's top and
   bottom edges show **end grain** (darker, ring arcs and pores), its left and right edges **long grain** (stripes
   along the edge), slanted edges a mix. So an edge hints at a held piece's rotation (upright or on its side, though
@@ -129,11 +132,11 @@ too big).
 | --- | --- | --- |
 | Move | W·A·S·D / arrow keys | left stick |
 | Look | mouse | right stick |
-| Pick up / Place (on the wall, or down on free floor; on a misplaced sticker: peel it off) | left click | A |
+| Pick up / Place (on the wall; on a misplaced piece: take it off) | left click | A |
 | Rotate (one 90° step) | Q·E | LB·RB |
 | Cycle pieces | Z·X / scroll wheel | LT·RT |
-| Inspect (hold: bring it close; mouse or right stick tilts) | right mouse button | Y |
-| Drop | G | X |
+| Inspect (hold: bring it close; mouse or right stick tilts) | Shift | Y |
+| Drop | right click | X |
 | Pause menu | Esc / P | Start (also closes it) |
 | Debug overlay (development builds only; not listed in the menu) | ` (backtick) | Back |
 
@@ -148,7 +151,7 @@ too big).
   window on desktop builds (browsers don't allow that).
 
 - The **crosshair** says what a click would do, without text: a dot (nothing, including out of reach), a breathing
-  ring (pick up / peel), a ring with ticks (put it here: on the wall, or down on free floor), a green popping ring
+  ring (pick up / peel), a ring with ticks (put it here, on the wall), a green popping ring
   (snaps into place), red ring with a slash (can't go here), amber ring with a slash (hands full). The ghost on the
   wall shows where it would go.
 - **Rotate hint:** while a piece is held, "Press Q or E to rotate" shows below the crosshair (with a controller: "Press
@@ -188,7 +191,7 @@ Undecided; Fabian is investigating tools.
 
 Goal: prove the core loop and get real numbers for pacing.
 
-- **One room, a restorer's workroom**, about 6.2 × 4.9 m (the pictures' box; the walls stand 2 cm outside it, behind
+- **One room, a restorer's workroom**, about 6.2 × 4.9 m (the pictures' box; the walls stand 4 cm outside it, behind
   the pieces) and 3.8 m tall: warm plaster walls, plank floor, a dark wood skirting, a painted crown moulding, the
   door in the south wall in a wooden frame as deep as a piece, two arched
   windows above the band on the north wall (equal wall either side of and between them). A work table in the middle
@@ -197,14 +200,16 @@ Goal: prove the core loop and get real numbers for pacing.
   grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m, running around all four walls from the door
   frame to the south-east corner, continuing around the corners; no piece crosses a corner. A **wooden frame** (one
-  trim wood) holds the band: the dado rail under it, whose flat top the bottom row rests on; a matching top rail over
-  it; and a 2 × 2 cm rail in every corner between them, so the pictures on two walls meet flush at its edge. The band
+  trim wood) holds the band, like a plain picture frame: the dado rail under it and a matching top rail over it,
+  plain boards with a square edge along the band, exactly as deep as a piece and flush with the picture (the bottom
+  row rests on the dado rail's), tapering back to the wall away from the band; and a 4 × 4 cm rail in every corner
+  between them, so the pictures on two walls meet flush at its edge. The band
   itself is freshly painted, lighter and smoother than the plaster around it. Misplaced pieces can still go on the
   free wall above and below the band.
 - About **400 pieces** in total, cut as above, ~5% anchors.
 - Pieces scattered on the **floor and surfaces** (the floor with its drop cloths, and the table) only.
 - One finish for every piece's front: matte with a slight sheen.
-- Full verb set and controls above, group snapping, red blocked hint, correct pieces' edges gold.
+- Full verb set and controls above, group snapping, red blocked hint, correct pieces' edges black.
 - **The ghost** (where a held item would go) is a see-through copy of its slabs; where a piece in the way hides it,
   it shows through faintly.
 - **Sections:** the strip is split into 10 horizontal sections along its scenes (Octopus cave … Northern lights,

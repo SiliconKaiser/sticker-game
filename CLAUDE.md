@@ -54,7 +54,7 @@ Names in use:
   plus free wall above and below it; `Room.Areas` builds them from the room geometry), `GameConfig`, `Levels` (the mural room), `Pcg32`. Pieces are made of 20 mm mural cells; positions on a wall
   are whole millimetres ("wall mm", `Session.CenterMm` / `PosedCenter`). Tests: `StickerGame.Tests.EditMode`.
 - Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
-  everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (the pieces' 2 cm wooden slabs, from the outlines; `Piece.shader` draws their wood), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Ghost` (a see-through slab; also a snap's shared-border glow), `Reticle` (the crosshair), `Sfx` (sound effects, notes/audio.md),
+  everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (the pieces' 4 cm wooden slabs, from the outlines; `Piece.shader` draws their wood), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Ghost` (a see-through slab; also a snap's shared-border glow), `Reticle` (the crosshair), `Sfx` (sound effects, notes/audio.md),
   `Mixer` (the audio mixer's volumes and the music), `PauseMenu` (IMGUI; Resume, Settings, Reset), `Settings` (the
   player's settings, PlayerPrefs), `PlayerRig` (and `Controls`, the bindings and the menu's binding list; held items are on `PlayerRig.HeldLayer`, drawn
 by an overlay camera over the room).

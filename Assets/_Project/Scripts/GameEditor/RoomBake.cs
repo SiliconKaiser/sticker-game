@@ -209,9 +209,14 @@ namespace StickerGame.GameEditor
 
             var wood = new MeshBuilder(1f);
             wood.Sweep(broken, new[] { (0f, 0f), (0.02f, 0f), (0.02f, 0.15f), (0.012f, 0.165f), (0.01f, Room.SkirtingHeight), (0f, Room.SkirtingHeight) });
-            // The rail's profile from its outer edge (h = 0) to the band's edge (h = RailHeight); its flat face along the
-            // band is deeper than a piece.
-            var rail = new[] { (0f, 0f), (0.018f, 0.005f), (0.03f, 0.025f), (Room.RailDepth, 0.07f), (0.03f, 0.09f), (0.024f, Room.RailHeight), (0f, Room.RailHeight) };
+            // The rails are plain boards, like a skirting board turned toward the band: from their outer edge (h = 0)
+            // a thin lip, a straight taper out to the front, a short flat front, and a square edge along the band
+            // (h = RailHeight) exactly as deep as a piece, flush with the picture.
+            const float lip = 0.012f, front = 0.025f;
+            var rail = new[]
+            {
+                (0f, 0f), (lip, 0f), (Room.RailDepth, Room.RailHeight - front), (Room.RailDepth, Room.RailHeight), (0f, Room.RailHeight)
+            };
             float rb = B - Room.RailHeight;
             wood.Sweep(broken, rail.Select(p => (p.Item1, rb + p.Item2)).ToArray());
             wood.Sweep(broken, rail.Select(p => (p.Item1, T + Room.RailHeight - p.Item2)).Reverse().ToArray());

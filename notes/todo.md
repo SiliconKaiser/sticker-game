@@ -16,9 +16,14 @@ Ideas and later work that aren't in the GDD yet. Move an item into `gdd.md` once
   - **Continuous rotation** instead of 90° steps: harder to tell the true orientation. The snap would then also
     need a tolerance on the angle (how far off the true direction still counts).
   - **More pieces pre-solved** at the start (more anchors).
+- **Teach the controls and features in play** (Fabian to improve the tutorialization): players need to learn
+  dropping (right click / X), inspecting (Shift / Y), rotating, taking misplaced pieces off the wall, and that
+  pieces can only leave the hand by dropping or onto the wall.
 - **Power-ups** (ideas only):
   - **Spread out:** clicking the ground pushes the pieces near the cursor apart, so overlapping pieces on the floor
     are easier to see.
+  - **Show the last pieces:** once the mural is 95% complete, the player can get every remaining piece highlighted
+    wherever it lies in the room.
   - **Solve the held piece:** place it immediately, or show where it belongs (highlight the spot, or a smoke trail
     from the piece to its spot). Could also allow anchoring it even with no solved piece next to it (normally the
     correct spot only counts next to an already solved piece).
@@ -58,10 +63,12 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
 - **Rounded room corners** (dropped for now as too complex; the corner rails make the pictures meet flush instead):
   so the mural reads as one continuous picture. Would need pieces that sit on the curve; see "Groups around
   corners" in the GDD's decisions.
-- **Telling correct from misplaced head-on:** only the gold edges tell them apart, and they show at an angle. If
-  that isn't enough, a small bevel on the front edge would show a thin gold rim straight on (but grooves between
+- **Telling correct from misplaced head-on:** only the black edges tell them apart, and they show at an angle. If
+  that isn't enough, a small bevel on the front edge would show a thin black rim straight on (but grooves between
   placed pieces until the section is finished).
 - **The dado rail blocks placing pieces** where it sits. Maybe acceptable.
+- **Furniture keeps about 1.5 m clear of the walls** (full game): blocking objects like the table should leave room
+  to strafe along a wall while looking at it. Today the table is close enough that Fabian bumps into it.
 
 ### Requests and ideas
 

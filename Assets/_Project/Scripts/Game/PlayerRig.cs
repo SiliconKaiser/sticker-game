@@ -13,14 +13,15 @@ namespace StickerGame.Game
         /// <summary>Right stick deflection (a turn rate, unlike <see cref="Look"/>).</summary>
         public readonly InputAction LookStick = new InputAction("Look stick", InputActionType.Value, "<Gamepad>/rightStick");
         public readonly InputAction Click = new InputAction("Click", InputActionType.Button, "<Mouse>/leftButton");
-        public readonly InputAction Inspect = new InputAction("Inspect", InputActionType.Button, "<Mouse>/rightButton");
+        /// <summary>Held: brings the held item close to look at it.</summary>
+        public readonly InputAction Inspect = new InputAction("Inspect", InputActionType.Button, "<Keyboard>/leftShift");
         public readonly InputAction RotateLeft = new InputAction("Rotate left", InputActionType.Button, "<Keyboard>/q");
         public readonly InputAction RotateRight = new InputAction("Rotate right", InputActionType.Button, "<Keyboard>/e");
         public readonly InputAction CyclePrevious = new InputAction("Previous", InputActionType.Button, "<Keyboard>/z");
         public readonly InputAction CycleNext = new InputAction("Next", InputActionType.Button, "<Keyboard>/x");
         public readonly InputAction Scroll = new InputAction("Scroll", InputActionType.Value, "<Mouse>/scroll/y");
-        /// <summary>Drops the held item (lets it fall a little forward).</summary>
-        public readonly InputAction Drop = new InputAction("Drop", InputActionType.Button, "<Keyboard>/g");
+        /// <summary>Drops the held item (lets it fall a little forward): the only way to put one down, besides the wall.</summary>
+        public readonly InputAction Drop = new InputAction("Drop", InputActionType.Button, "<Mouse>/rightButton");
         /// <summary>Shows or hides the debug overlay.</summary>
         public readonly InputAction Debug = new InputAction("Debug", InputActionType.Button, "<Keyboard>/backquote");
         /// <summary>Opens the pause menu (freeing the mouse); on a controller, Start also closes it.</summary>
@@ -46,8 +47,8 @@ namespace StickerGame.Game
             ("Pick up / Place", "Left click", "A"),
             ("Rotate", "Q · E", "LB · RB"),
             ("Cycle pieces", "Z · X / scroll wheel", "LT · RT"),
-            ("Inspect", "Right mouse button", "Y"),
-            ("Drop", "G", "X"),
+            ("Inspect", "Shift (hold)", "Y"),
+            ("Drop", "Right click", "X"),
             ("Pause", "Esc / P", "Start")
         };
 
@@ -61,6 +62,7 @@ namespace StickerGame.Game
                 .With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
             Move.AddBinding("<Gamepad>/leftStick");
             Click.AddBinding("<Gamepad>/buttonSouth");
+            Inspect.AddBinding("<Keyboard>/rightShift");
             Inspect.AddBinding("<Gamepad>/buttonNorth");
             RotateLeft.AddBinding("<Gamepad>/leftShoulder");
             RotateRight.AddBinding("<Gamepad>/rightShoulder");
