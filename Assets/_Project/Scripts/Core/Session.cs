@@ -158,9 +158,14 @@ namespace StickerGame.Core
                 foreach (int corner in CornerPieces(firstPiece))
                     if (_groups[corner].State != GroupState.Correct)
                         StickCorrect(_groups[corner]);
-            for (int s = 0; s < level.Sections.Length; s++)
-                foreach (int anchor in ChooseAnchors(s, levelRng))
-                    StickCorrect(_groups[anchor]);
+            foreach (Piece piece in _pieces)
+                if (_groups[piece.Id].State == GroupState.Correct)
+                    foreach (int neighbor in piece.Neighbors)
+                        if (_groups[neighbor].State == GroupState.Correct)
+                            throw new InvalidOperationException(
+                                $"Corner pieces {piece.Id} and {neighbor} touch; pre-solved pieces never do.");
+            foreach (int anchor in ChooseAnchors(levelRng))
+                StickCorrect(_groups[anchor]);
 
             _scatter = ScatterLoose(scatterRng, surfaceWeights);
         }
@@ -236,56 +241,121 @@ namespace StickerGame.Core
         }
 
         /// <summary>
-        /// About AnchorPermille of the section's pieces (at least one), never on an edge, spread by farthest-point
-        /// sampling along the strip, also away from the section's pieces already placed (the walls' corners).
+        /// About AnchorPermille of all pieces become anchors: never on an edge and never next to another correctly placed
+        /// piece (a corner or another anchor). They're chosen one at a time, each to cover the piece (any, edges included)
+        /// farthest from every correctly placed one: the free candidate nearest to it (distances between the pieces'
+        /// strip centroids, across walls and sections), so they go where the biggest empty patch is. Every section gets at least one correctly placed piece (a corner counts):
+        /// once the picks left are only enough for the sections still without one, they go there, and no pick may take
+        /// or block the last free candidates of such a section. The level seed picks among the candidates within
+        /// AnchorSpreadSlackPercent of the nearest one (and a piece's width), so layouts vary.
         /// </summary>
-        List<int> ChooseAnchors(int section, Pcg32 rng)
+        List<int> ChooseAnchors(Pcg32 rng)
         {
-            var candidates = new List<Piece>();
-            var placed = new List<Int2>(); // strip centroids of the section's correct pieces and the chosen anchors
-            int total = 0;
+            int sections = _level.Sections.Length;
+            var hasCorrect = new bool[sections];
+            var blocked = new bool[_pieces.Length]; // correctly placed or next to one
+            var nearest = new long[_pieces.Length]; // squared distance to the nearest correctly placed piece
+            for (int i = 0; i < nearest.Length; i++)
+                nearest[i] = long.MaxValue;
+            void Place(Piece piece)
+            {
+                hasCorrect[piece.Section] = true;
+                blocked[piece.Id] = true;
+                foreach (int neighbor in piece.Neighbors)
+                    blocked[neighbor] = true;
+                Int2 at = StripCentroid(piece);
+                foreach (Piece other in _pieces)
+                    nearest[other.Id] = Math.Min(nearest[other.Id], StripCentroid(other).DistanceSquared(at));
+            }
             foreach (Piece piece in _pieces)
-            {
-                if (piece.Section != section)
-                    continue;
-                total++;
                 if (_groups[piece.Id].State == GroupState.Correct)
-                    placed.Add(StripCentroid(piece));
-                else if (!piece.IsEdge)
-                    candidates.Add(piece);
-            }
-            int count = Math.Max(1, (total * _config.AnchorPermille + 500) / 1000);
-            if (candidates.Count < count)
-                throw new InvalidOperationException(
-                    $"{_level.Sections[section].Name}: only {candidates.Count} inner pieces for {count} anchors.");
+                    Place(piece);
 
+            int total = Math.Max(1, (_pieces.Length * _config.AnchorPermille + 500) / 1000);
             var chosen = new List<int>();
-            if (placed.Count == 0)
+            var candidates = new List<Piece>();
+            var free = new List<Piece>[sections];
+            for (int s = 0; s < sections; s++)
+                free[s] = new List<Piece>();
+            // Whether picking this piece would take or block every free candidate of another section still without a
+            // correctly placed piece.
+            bool Starves(Piece pick)
             {
-                Piece first = candidates[rng.Range(0, candidates.Count)];
-                chosen.Add(first.Id);
-                placed.Add(StripCentroid(first));
-            }
-            while (chosen.Count < count)
-            {
-                Piece best = null;
-                long bestDistance = -1;
-                foreach (Piece candidate in candidates)
+                for (int s = 0; s < sections; s++)
                 {
-                    Int2 at = StripCentroid(candidate);
-                    long nearest = long.MaxValue;
-                    foreach (Int2 point in placed)
-                        nearest = Math.Min(nearest, at.DistanceSquared(point));
-                    if (nearest > bestDistance)
-                    {
-                        bestDistance = nearest;
-                        best = candidate;
-                    }
+                    if (hasCorrect[s] || s == pick.Section)
+                        continue;
+                    bool left = false;
+                    foreach (Piece other in free[s])
+                        if (other.Id != pick.Id && Array.IndexOf(pick.Neighbors, other.Id) < 0)
+                        {
+                            left = true;
+                            break;
+                        }
+                    if (!left)
+                        return true;
                 }
-                chosen.Add(best.Id);
-                placed.Add(StripCentroid(best));
+                return false;
+            }
+            while (chosen.Count < total || Array.IndexOf(hasCorrect, false) >= 0)
+            {
+                foreach (List<Piece> list in free)
+                    list.Clear();
+                foreach (Piece piece in _pieces)
+                    if (!piece.IsEdge && !blocked[piece.Id])
+                        free[piece.Section].Add(piece);
+                int empty = 0;
+                for (int s = 0; s < sections; s++)
+                {
+                    if (hasCorrect[s])
+                        continue;
+                    if (free[s].Count == 0)
+                        throw new InvalidOperationException(
+                            $"{_level.Sections[s].Name}: no inner piece left that doesn't touch a correctly placed one.");
+                    empty++;
+                }
+                bool onlyEmpty = total - chosen.Count <= empty;
+                candidates.Clear();
+                foreach (Piece piece in _pieces)
+                    if (!piece.IsEdge && !blocked[piece.Id] && !(onlyEmpty && hasCorrect[piece.Section]) && !Starves(piece))
+                        candidates.Add(piece);
+                if (candidates.Count == 0)
+                    throw new InvalidOperationException("No inner piece left that doesn't touch a correctly placed one.");
+                // The piece to cover: the one farthest from every correctly placed piece (among the sections this
+                // pick may go to); with none placed yet, a random one.
+                Piece worst = null;
+                foreach (Piece piece in _pieces)
+                    if (!(onlyEmpty && hasCorrect[piece.Section]) &&
+                        (worst == null || nearest[piece.Id] > nearest[worst.Id]))
+                        worst = piece;
+                Int2 target = StripCentroid(nearest[worst.Id] == long.MaxValue ? _pieces[rng.Range(0, _pieces.Length)] : worst);
+                long closest = long.MaxValue;
+                foreach (Piece piece in candidates)
+                    closest = Math.Min(closest, StripCentroid(piece).DistanceSquared(target));
+                long reach = ISqrt64(closest) * (100 + _config.AnchorSpreadSlackPercent) / 100 + MeanPieceWidthCells();
+                candidates.RemoveAll(piece => StripCentroid(piece).DistanceSquared(target) > reach * reach);
+                Piece pick = candidates[rng.Range(0, candidates.Count)];
+                chosen.Add(pick.Id);
+                Place(pick);
             }
             return chosen;
+        }
+
+        long ISqrt64(long n)
+        {
+            long r = (long)Math.Sqrt(n);
+            while (r * r > n) r--;
+            while ((r + 1) * (r + 1) <= n) r++;
+            return r;
+        }
+
+        /// <summary>The square root of the mean piece area, in cells.</summary>
+        int MeanPieceWidthCells()
+        {
+            long cells = 0;
+            foreach (Piece piece in _pieces)
+                cells += piece.Cells.Length;
+            return ISqrt((int)(cells / _pieces.Length));
         }
 
         Int2 StripCentroid(Piece piece) =>

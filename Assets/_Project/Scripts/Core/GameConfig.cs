@@ -7,10 +7,15 @@ namespace StickerGame.Core
         public int CellMm = 20;
 
         // --- Level ---
-        /// <summary>Share of each wall's pieces that start correctly placed as anchors, in per mille.</summary>
+        /// <summary>Share of all pieces that start correctly placed as anchors (besides the corners), in per mille.</summary>
         public int AnchorPermille = 50;
         /// <summary>The pieces in the four corners of each wall's band start correctly placed (besides the anchors).</summary>
         public bool PreSolveWallCorners = true;
+        /// <summary>
+        /// Anchors are spread by farthest-point sampling; each is picked at random among the candidates at least this
+        /// percentage as far from the nearest correctly placed piece as the farthest one.
+        /// </summary>
+        public int AnchorSpreadSlackPercent = 10;
 
         // --- Placing ---
         /// <summary>The snap hint needs the aim within this percentage of the held item's piece width.</summary>

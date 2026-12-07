@@ -51,6 +51,30 @@ namespace StickerGame.Tests
         }
 
         [Test]
+        public void ShippedMuralRoomsPreSolvedPiecesNeverTouchAndLeaveNoBigEmptyPatch()
+        {
+            var worstBySeed = new List<string>();
+            for (ulong seed = 1; seed <= 5; seed++)
+            {
+                Level level = ShippedRoom();
+                Session session = Session.Create(new GameConfig(), level, level.Walls.Select(WallArea.BandOnly).ToArray(),
+                    seed, 2, new[] { 1 });
+                List<Piece> solved = session.Pieces.Where(p => session.GroupOfPiece(p.Id).State == GroupState.Correct).ToList();
+                foreach (Piece piece in solved)
+                    Assert.IsFalse(piece.Neighbors.Any(n => session.GroupOfPiece(n).State == GroupState.Correct),
+                        $"seed {seed}: pre-solved piece {piece.Id} touches another");
+
+                // Every piece's centroid is within 90 cm (along the strip and up) of a pre-solved piece's: about 20
+                // anchors that can't be edge pieces or touch, plus the corners, reach about 82 cm (the old per-section
+                // spreading left gaps of 105 cm).
+                Int2 At(Piece p) => new Int2(level.StripStart(p.HomeWall) + p.Centroid.X, p.Centroid.Y);
+                long worst = session.Pieces.Max(p => solved.Min(s => At(p).DistanceSquared(At(s))));
+                worstBySeed.Add($"{Math.Sqrt(worst) * 20:F0}");
+            }
+            Assert.That(worstBySeed.Select(double.Parse).Max(), Is.LessThan(900), "worst gaps (mm): " + string.Join(", ", worstBySeed));
+        }
+
+        [Test]
         public void ShippedMuralRoomStartsAGame()
         {
             Session session = StartShippedRoom(new[] { 5, 1 });
@@ -113,16 +137,27 @@ namespace StickerGame.Tests
         public void AnchorsAreInnerPiecesAndStartCorrect()
         {
             Session session = TestLevels.Room(new GameConfig { PreSolveWallCorners = false });
-            for (int s = 0; s < session.Sections.Count; s++)
+            var anchors = session.Groups.Where(g => g.State == GroupState.Correct).ToList();
+            // About 5% of all pieces, more only if a section would otherwise have none.
+            Assert.That(anchors.Count, Is.InRange((session.Pieces.Count * 50 + 500) / 1000, (session.Pieces.Count * 50 + 500) / 1000 + session.Sections.Count));
+            foreach (Group anchor in anchors)
             {
-                int total = session.SectionPieceCount(s);
-                int expected = System.Math.Max(1, (total * 50 + 500) / 1000);
-                var anchors = session.Groups.Where(g => g.State == GroupState.Correct &&
-                                                        session.Pieces[g.Pieces[0]].Section == s).ToList();
-                Assert.AreEqual(expected, anchors.Count);
-                Assert.AreEqual(expected, session.CorrectCount(s));
-                foreach (Group anchor in anchors)
-                    Assert.IsFalse(session.Pieces[anchor.Pieces[0]].IsEdge);
+                Assert.AreEqual(1, anchor.Pieces.Count);
+                Assert.IsFalse(session.Pieces[anchor.Pieces[0]].IsEdge);
+            }
+            for (int s = 0; s < session.Sections.Count; s++)
+                Assert.That(session.CorrectCount(s), Is.GreaterThan(0), session.Sections[s].Name);
+        }
+
+        [Test]
+        public void PreSolvedPiecesNeverTouch()
+        {
+            for (ulong seed = 1; seed <= 20; seed++)
+            {
+                Session session = TestLevels.Room(levelSeed: seed);
+                foreach (Piece piece in session.Pieces.Where(p => session.GroupOfPiece(p.Id).State == GroupState.Correct))
+                    Assert.IsFalse(piece.Neighbors.Any(n => session.GroupOfPiece(n).State == GroupState.Correct),
+                        $"seed {seed}: pre-solved piece {piece.Id} touches another");
             }
         }
 
@@ -144,15 +179,13 @@ namespace StickerGame.Tests
                 Assert.IsTrue(session.Pieces[id].IsEdge);
             }
 
-            // The anchors come on top: still about 5% of each section, all inner pieces.
+            // The anchors come on top: about 5% of all pieces, all inner pieces.
+            var correct = session.Pieces.Where(p => session.GroupOfPiece(p.Id).State == GroupState.Correct).ToList();
+            int expected = (session.Pieces.Count * 50 + 500) / 1000;
+            Assert.That(correct.Count(p => !corners.Contains(p.Id)), Is.InRange(expected, expected + session.Sections.Count));
+            Assert.IsTrue(correct.All(p => corners.Contains(p.Id) || !p.IsEdge));
             for (int s = 0; s < session.Sections.Count; s++)
-            {
-                int expected = System.Math.Max(1, (session.SectionPieceCount(s) * 50 + 500) / 1000);
-                var correct = session.Pieces.Where(p => p.Section == s && session.GroupOfPiece(p.Id).State == GroupState.Correct).ToList();
-                Assert.AreEqual(expected, correct.Count(p => !corners.Contains(p.Id)), session.Sections[s].Name);
-                Assert.IsTrue(correct.All(p => corners.Contains(p.Id) || !p.IsEdge));
-                Assert.AreEqual(correct.Count, session.CorrectCount(s));
-            }
+                Assert.AreEqual(correct.Count(p => p.Section == s), session.CorrectCount(s));
 
             // A piece next to a corner snaps into its own spot (it touches the finished part).
             int cornerId = corners.First();
@@ -672,7 +705,7 @@ namespace StickerGame.Tests
         /// above and below its band. Four sections:
         /// "Left" and "Centre left" on wall A, "Centre right" around the corner, "Right" on wall B.
         /// </summary>
-        public static Session Room(GameConfig config = null)
+        public static Session Room(GameConfig config = null, ulong levelSeed = 1234)
         {
             var level = new Level(
                 new[]
@@ -693,7 +726,7 @@ namespace StickerGame.Tests
                 new WallArea(level.Walls[0], 20, 20, (x, y) => !(x < 20 && y < -5)),
                 WallArea.BandOnly(level.Walls[1])
             };
-            return Session.Create(config ?? new GameConfig(), level, areas, 1234, 99, new[] { 3, 1 });
+            return Session.Create(config ?? new GameConfig(), level, areas, levelSeed, 99, new[] { 3, 1 });
         }
 
         /// <summary>
