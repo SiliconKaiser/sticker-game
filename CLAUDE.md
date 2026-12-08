@@ -127,7 +127,7 @@ scripts/setup.sh                  # one-time setup on a server (git, first impor
 scripts/editor.sh log 100         # tail of the last compile/test log
 scripts/screenshot.sh             # Linux build on a virtual display → local/screenshots/<time>/frame-*.png
 scripts/screenshot.sh --frames 30,300 --scene Assets/Scenes/Other.unity
-scripts/build-webgl.sh            # WebGL build → local/build/webgl (several minutes)
+scripts/build-webgl.sh            # WebGL build → local/build/webgl (several minutes); --fullscreen-toggle keeps the in-game toggle
 scripts/web.sh publish            # serve it at http://<server>:<port>/ (the project's own port)
 scripts/web.sh list | rollback | status
 scripts/itch-push.sh [--dry-run]  # upload that WebGL build to itch.io (scripts/itch-page.txt, html5); only when Fabian asks

@@ -13,8 +13,18 @@ namespace ProjectTools
     /// </summary>
     public static class BuildCommands
     {
+        /// <summary>Defined in a web build that keeps the in-game full-screen toggle (left out by default).</summary>
+        const string WebFullScreenToggle = "WEB_FULLSCREEN_TOGGLE";
+
+        /// <summary>WebGL build; with -fullScreenToggle on the command line it keeps the in-game full-screen toggle.</summary>
         [MenuItem("Tools/Build/WebGL")]
-        public static void BuildWebGL()
+        public static void BuildWebGL() =>
+            BuildWebGL(Environment.GetCommandLineArgs().Contains("-fullScreenToggle"));
+
+        [MenuItem("Tools/Build/WebGL (with full-screen toggle)")]
+        public static void BuildWebGLWithFullScreenToggle() => BuildWebGL(true);
+
+        static void BuildWebGL(bool fullScreenToggle)
         {
             // gzip with the JavaScript decompression fallback loads from any server (the project's Caddy sends the
             // gzip headers, so browsers decompress natively there). Hashed file names and no IndexedDB data cache keep
@@ -24,7 +34,8 @@ namespace ProjectTools
             PlayerSettings.WebGL.nameFilesAsHashes = true;
             PlayerSettings.WebGL.dataCaching = false;
             AssetDatabase.SaveAssets();
-            Build(BuildTarget.WebGL, "local/build/webgl", BuildOptions.None);
+            Build(BuildTarget.WebGL, "local/build/webgl", BuildOptions.None,
+                fullScreenToggle ? new[] { WebFullScreenToggle } : Array.Empty<string>());
         }
 
         /// <summary>Linux player for scripts/screenshot.sh (Mono, development build so logs are verbose).</summary>
@@ -35,7 +46,7 @@ namespace ProjectTools
         public static void BuildMacOS() =>
             Build(BuildTarget.StandaloneOSX, $"local/build/macos/{PlayerSettings.productName}.app", BuildOptions.None);
 
-        static void Build(BuildTarget target, string path, BuildOptions options)
+        static void Build(BuildTarget target, string path, BuildOptions options, string[] defines = null)
         {
             string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
             if (scenes.Length == 0)
@@ -52,7 +63,8 @@ namespace ProjectTools
                 locationPathName = path,
                 target = target,
                 targetGroup = BuildPipeline.GetBuildTargetGroup(target),
-                options = options
+                options = options,
+                extraScriptingDefines = defines ?? Array.Empty<string>()
             });
             Debug.Log($"Build {report.summary.result}: {path} ({report.summary.totalErrors} errors, {report.summary.totalTime})");
 

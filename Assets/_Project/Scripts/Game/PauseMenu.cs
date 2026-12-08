@@ -167,8 +167,12 @@ namespace StickerGame.Game
                         case Tab.Graphics:
                             items.Add(Slider("Field of view", Settings.MinFieldOfView, Settings.MaxFieldOfView, 1f,
                                 () => _settings.FieldOfView, v => _settings.FieldOfView = v, v => $"{v:F0}°"));
-                            // Not a saved setting: it's the window's (or the browser's) state, which Esc also leaves.
+#if UNITY_EDITOR || !UNITY_WEBGL || WEB_FULLSCREEN_TOGGLE
+                            // Not a saved setting: it's the window's (or the browser's) state, which Esc also leaves. Web
+                            // builds leave it out unless built with it (build-webgl.sh --fullscreen-toggle): on itch.io the
+                            // page's own full-screen button can't be seen from here, and the two together break the view.
                             items.Add(Toggle("Full screen", () => Screen.fullScreen, on => Screen.fullScreen = on));
+#endif
                             break;
                         case Tab.Audio:
                             items.Add(Slider("Music", 0f, 1f, 0.05f, () => _settings.MusicVolume,

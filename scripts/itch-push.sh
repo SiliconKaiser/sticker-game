@@ -29,9 +29,11 @@ src="${build_dir}/webgl"
 webgl_player_complete "${src}" || { echo "${src} is missing or incomplete; run scripts/build-webgl.sh." >&2; exit 1; }
 # The upload's version is the build number the build was made at (build-webgl.sh records it), from a committed tree.
 [[ -f "${src}.version" ]] || { echo "No ${src}.version: rebuild with scripts/build-webgl.sh." >&2; exit 1; }
-read -r version commit <"${src}.version"
+read -r version commit options <"${src}.version"
 [[ "${commit}" != *-dirty ]] \
   || { echo "Build ${version} was made with uncommitted changes: commit, rebuild, then upload." >&2; exit 1; }
+[[ "${options:-}" != *fullscreen-toggle* ]] \
+  || { echo "Build ${version} keeps the in-game full-screen toggle, which clashes with itch.io's: rebuild without it." >&2; exit 1; }
 echo "Build ${version} (commit ${commit}) → ${page}:html5${dry_run:+ (dry run)}"
 
 butler push "${src}" "${page}:html5" --userversion "${version}" "${dry_run[@]}"
