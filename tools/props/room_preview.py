@@ -313,18 +313,18 @@ def cloth(name, cx, cy, sx, sy, yaw):
     return o
 
 
-cloth("Drop cloth 1", 1.9, 3.1, 2.3, 1.6, 8)
-cloth("Drop cloth 2", 4.4, 1.3, 1.9, 1.4, -14)
+cloth("Drop cloth 1", 1.9, 3.8, 2.3, 1.3, 8)
+cloth("Drop cloth 2", 4.3, 1.15, 1.8, 1.1, -12)
 
 
 # ---------- props ----------
-table = place_model("WoodenTable_01", (3.6, 3.0), 75, stretch_to=0.78)
+table = place_model("WoodenTable_01", (W / 2, D / 2), 0, stretch_to=0.78)
 table_top = world_bounds(table)[1].z
 
 # ---------- loose pieces ----------
 pieces = [l.split() for l in (PREVIEW / "pieces.txt").read_text().split("\n")]
 random.shuffle(pieces)
-spots = ([(1.9, 3.1, 2.0, 1.3, 0.012)] * 26 + [(4.4, 1.3, 1.6, 1.1, 0.012)] * 20 + [(3.6, 3.0, 0.9, 0.35, table_top + 0.002)] * 9
+spots = ([(1.9, 3.8, 2.0, 1.0, 0.012)] * 26 + [(4.3, 1.15, 1.5, 0.8, 0.012)] * 20 + [(W / 2, D / 2, 1.4, 0.4, table_top + 0.002)] * 9
          + [(3.0, 2.0, 5.0, 3.4, 0.002)] * 22)
 for (pid, w, h), (cx, cy, sx, sy, z) in zip(pieces, spots):
     w, h = int(w) * 0.002, int(h) * 0.002

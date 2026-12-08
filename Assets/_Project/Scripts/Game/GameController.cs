@@ -1390,6 +1390,22 @@ namespace StickerGame.Game
                         game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
                         game._usingPad = true;
                         break;
+                    case "floor-corner-0": // looking down into a bottom corner of the room: 0 south-west, 1 north-west,
+                    case "floor-corner-1": // 2 north-east, 3 south-east
+                    case "floor-corner-2":
+                    case "floor-corner-3":
+                    {
+                        int k = name[name.Length - 1] - '0';
+                        float x = k == 2 || k == 3 ? game._room.Width : 0f, z = k == 1 || k == 2 ? game._room.Depth : 0f;
+                        var corner = new Vector3(x, 0f, z);
+                        var middle = new Vector3(game._room.Width / 2, 0f, game._room.Depth / 2);
+                        game._player.SetPose(corner + (middle - corner).normalized * 1.3f, 0f, 0f);
+                        game._player.LookAt(corner + Vector3.up * 0.15f);
+                        break;
+                    }
+                    case "under-table": // a piece stood by a table leg falls against it; another drops under the table
+                        game.StartCoroutine(UnderTheTable(game));
+                        break;
                     case "progress":
                         Progress(game);
                         break;
@@ -1723,6 +1739,39 @@ namespace StickerGame.Game
                     yield return null;
                 Debug.Log($"[Sticker Game] picked up group {id}: lay at rotation {before}, art up at {lay:F0}° on " +
                           $"screen; held at rotation {session.GetGroup(id).Rotation}, art up at {ScreenAngle():F0}°");
+            }
+
+            static IEnumerator UnderTheTable(GameController game)
+            {
+                Session session = game._session;
+                PropSpot table = game._room.Props.Single(p => p.Model == "table");
+                Vector3 c = table.Base;
+                float front = c.z - table.Size.z / 2, left = c.x - table.Size.x / 2;
+                List<Piece> loose = session.Pieces.Where(p => session.GroupOfPiece(p.Id).State == GroupState.Loose)
+                    .OrderByDescending(p => p.Max.X - p.Min.X).Take(2).ToList();
+                // A clear floor round the table, so nothing else is in the way.
+                foreach (Group g in session.Groups.Where(g => g.State == GroupState.Loose && !loose.Any(p => g.Pieces.Contains(p.Id))))
+                {
+                    Vector3 at = game._views.Get(g.Id).Transform.position;
+                    if (Mathf.Abs(at.x - c.x) < 1.6f && Mathf.Abs(at.z - c.z) < 1.4f)
+                        game._views.Get(g.Id).Root.SetActive(false);
+                }
+                // Stood on its long edge just in front of the table's front left leg, tipping onto it.
+                Hold(game, loose[0], rotation: 0);
+                int standing = session.Release();
+                game._views.Toss(standing, new Vector3(left + 0.25f, 0.22f, front - 0.1f),
+                    Quaternion.Euler(20f, 0f, 0f), new Vector3(0f, 0f, 0.3f));
+                // Dropped from just under the table top: it lands under the table (on the stretcher, or by it).
+                Hold(game, loose[1], rotation: 0);
+                int sliding = session.Release();
+                game._views.Toss(sliding, new Vector3(c.x + 0.2f, 0.5f, c.z - 0.05f), Quaternion.Euler(70f, 0f, 0f),
+                    Vector3.zero);
+                game._player.SetPose(new Vector3(left + 0.6f, 0f, front - 1.6f), 0f, 0f);
+                game._player.LookAt(new Vector3(left + 0.5f, 0.2f, c.z));
+                for (int i = 0; i < 90; i++)
+                    yield return null;
+                Debug.Log($"[Sticker Game] by the leg: group {standing} at {game._views.Get(standing).Transform.position}, " +
+                          $"under: group {sliding} at {game._views.Get(sliding).Transform.position}");
             }
 
             static IEnumerable<Piece> TestablePieces(GameController game, int wall) =>

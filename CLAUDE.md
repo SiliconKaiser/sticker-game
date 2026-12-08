@@ -61,10 +61,12 @@ by an overlay camera over the room).
 - The room's look is not built at runtime: `Room` (in `RoomBuilder.cs`) makes only its layout and colliders, and
   `RoomBake` (**Tools → Sticker Game → Build & Bake Room**; headless: `scripts/editor.sh batch -executeMethod
   StickerGame.GameEditor.RoomBake.BuildAndBake -quit -logFile local/logs/bake.log`, ~2 min) builds the visible room
-  from that layout into `Room.unity` as "Room look" (meshes and materials in `Art/Room/Generated`), with its lights,
+  from that layout into `Room.unity` as "Room look" (meshes and materials in `Art/Room/Generated`; the props, such as
+  the table, with mesh colliders, so pieces can land under it and lean on its legs), with its lights,
   light probes and colour grade, and bakes the lightmaps. Rebake after changing the room's layout or `RoomBake`.
   Props and textures come from Poly Haven: `tools/props/fetch_polyhaven.py` downloads them to `art/` (not tracked),
-  `prepare_room_textures.py` and `export_props.py` (Blender) write `Art/Room/Textures` and `Art/Room/Props`;
+  `prepare_room_textures.py` (tints, the floor's desaturation, the table's stain) and `export_props.py` (Blender) write
+  `Art/Room/Textures` and `Art/Room/Props`;
   `room_preview.py` renders the Blender preview of the room.
 - Editor assembly `StickerGame.GameEditor`: `RoomBake`, `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**),
   `AudioSetup` (**Tools → Sticker Game → Create Audio Mixer**, `Resources/Audio/Mixer.mixer`) and `MusicImport`
@@ -74,7 +76,7 @@ by an overlay camera over the room).
   ~30 min on the CPU, `tools/cutter/semantic.py`), then `tools/cutter/export.py`; see `notes/cutter.md`. Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map), `-cells.bytes`
   (the core's cell grid) and `-outlines.bytes` (each piece's polygon, `tools/cutter/outlines.py`), read at runtime.
-- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|hint-edge|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|offband|offband-wide|pickup|corner|pinned|toss|pickup-frame|curl|window|room-a|room-b|trim|door|side|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|hand-down|hand-long|hand-long-turned|down|hand-pad> -seed N`.
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|hint-edge|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|offband|offband-wide|pickup|corner|pinned|toss|pickup-frame|curl|window|room-a|room-b|trim|door|side|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|hand-down|hand-long|hand-long-turned|down|hand-pad|seams|under-table|floor-corner-0..3> -seed N`.
 
 ## How this project is synced
 

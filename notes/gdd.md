@@ -194,10 +194,10 @@ Goal: prove the core loop and get real numbers for pacing.
 
 - **One room, a restorer's workroom**, about 6.2 × 4.9 m (the pictures' box; the walls stand 4 cm outside it, behind
   the pieces) and 3.8 m tall: warm plaster walls, plank floor, a dark wood skirting, a painted crown moulding, the
-  door in the south wall in a wooden frame as deep as a piece, two arched
-  windows above the band on the north wall (equal wall either side of and between them). A work table in the middle
-  (clear of the walls), painted slate green-blue so it stands out from the warm floor and walls, and two drop cloths
-  on the floor. The corners stay clear (no props in the way). Low afternoon sun through the windows and soft daylight fill, baked; a colour
+  door in the south wall, painted a muted brick red, in an oak frame as deep as a piece, two arched
+  windows above the band on the north wall (equal wall either side of and between them). A wooden work table in the
+  middle of the room, its length along the room's, and two drop cloths on the floor clear of it. The table collides as
+  it's drawn: pieces can end up under it, on its stretchers or leaning on its legs. The corners stay clear (no props in the way). Low afternoon sun through the windows and soft daylight fill, baked; a colour
   grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m, running around all four walls from the door
   frame to the south-east corner, continuing around the corners; no piece crosses a corner. A **gilt frame** runs

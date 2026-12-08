@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using StickerGame.Core;
 using UnityEngine;
 
@@ -297,34 +298,64 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Two drop cloths on the floor and the work table; the corners stay clear, so nothing stands between the player
-        /// and the walls. Loose pieces start on the floor and on the table. The cloths are only drawn (RoomBake): pieces
-        /// rest on the floor through them.
+        /// The work table in the middle of the room, its length along the room's (x), and two drop cloths on the floor
+        /// clear of it; the corners stay clear, so nothing stands between the player and the walls. Loose pieces start
+        /// on the floor and on the table. The cloths are only drawn (RoomBake): pieces rest on the floor through them.
+        /// The props are only spots here: RoomBake puts their models in the scene with mesh colliders (the table's
+        /// legs and stretchers, so a piece can slide under it and lean on them).
         /// </summary>
         void BuildFurnishings()
         {
-            Cloths.Add(new ClothSpot(new Vector2(1.9f, 3.1f), new Vector2(2.3f, 1.6f), -8f));
-            Cloths.Add(new ClothSpot(new Vector2(4.4f, 1.3f), new Vector2(1.9f, 1.4f), 14f));
-            var table = new PropSpot("table", new Vector3(3.6f, 0f, 3.0f), 90f, new Vector3(1.8f, 0.78f, 0.657f), true);
+            var table = new PropSpot("table", new Vector3(Width / 2, 0f, Depth / 2), 0f, new Vector3(1.8f, 0.78f, 0.657f), true);
             Props.Add(table);
+            Cloths.Add(new ClothSpot(new Vector2(1.9f, 3.8f), new Vector2(2.3f, 1.3f), -8f));
+            Cloths.Add(new ClothSpot(new Vector2(4.3f, 1.15f), new Vector2(1.8f, 1.1f), 12f));
             foreach (PropSpot prop in Props)
             {
-                var go = Box(prop.Model, prop.Base + Vector3.up * (prop.Size.y / 2), prop.Size);
-                go.transform.rotation = prop.Rotation;
-                Physics.SyncTransforms();
-                if (prop.HoldsStickers)
-                    go.AddComponent<SetDownSurface>();
-                Bounds footprint = go.GetComponent<BoxCollider>().bounds;
-                bool byAWall = footprint.min.x < NearWall || footprint.min.z < NearWall ||
-                               footprint.max.x > Width - NearWall || footprint.max.z > Depth - NearWall;
+                Vector2[] footprint = Corners(new Vector2(prop.Base.x, prop.Base.z), new Vector2(prop.Size.x, prop.Size.z), prop.Yaw);
+                bool byAWall = footprint.Any(c => c.x < NearWall || c.y < NearWall || c.x > Width - NearWall || c.y > Depth - NearWall);
                 if (byAWall && prop.Size.y > BelowBand)
                     throw new InvalidOperationException($"The {prop.Model} ({prop.Size.y:F2} m) stands by a wall and reaches the band's frame.");
+                foreach (ClothSpot cloth in Cloths)
+                    if (Overlap(footprint, Corners(cloth.Center, cloth.Size + Vector2.one * 2f * ClothClearance, cloth.Yaw)))
+                        throw new InvalidOperationException($"A drop cloth at {cloth.Center} reaches under the {prop.Model}.");
             }
 
             ScatterAreas.Add(new ScatterArea("Floor", FloorWallGap, FloorWallGap, Width - FloorWallGap, Depth - FloorWallGap));
-            // The table turned a quarter: its length runs along z.
-            ScatterAreas.Add(new ScatterArea("Table", table.Base.x - table.Size.z / 2 + 0.1f, table.Base.z - table.Size.x / 2 + 0.15f,
-                table.Base.x + table.Size.z / 2 - 0.1f, table.Base.z + table.Size.x / 2 - 0.15f));
+            if (table.Yaw != 0f)
+                throw new InvalidOperationException("The table's scatter area assumes it isn't turned.");
+            ScatterAreas.Add(new ScatterArea("Table", table.Base.x - table.Size.x / 2 + 0.15f, table.Base.z - table.Size.z / 2 + 0.1f,
+                table.Base.x + table.Size.x / 2 - 0.15f, table.Base.z + table.Size.z / 2 - 0.1f));
+        }
+
+        /// <summary>How far drop cloths stay from furniture.</summary>
+        const float ClothClearance = 0.1f;
+
+        /// <summary>A rectangle's corners on the floor (x, z), turned yaw degrees about the vertical (as Quaternion.Euler).</summary>
+        static Vector2[] Corners(Vector2 center, Vector2 size, float yaw)
+        {
+            Quaternion turn = Quaternion.Euler(0f, yaw, 0f);
+            return new[] { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(1, 1), new Vector2(-1, 1) }.Select(s =>
+            {
+                Vector3 p = turn * new Vector3(s.x * size.x / 2, 0f, s.y * size.y / 2);
+                return center + new Vector2(p.x, p.z);
+            }).ToArray();
+        }
+
+        /// <summary>Whether two convex quads overlap (separating axes: their edges' normals).</summary>
+        static bool Overlap(Vector2[] a, Vector2[] b)
+        {
+            foreach (Vector2[] quad in new[] { a, b })
+                for (int i = 0; i < quad.Length; i++)
+                {
+                    Vector2 edge = quad[(i + 1) % quad.Length] - quad[i];
+                    var axis = new Vector2(-edge.y, edge.x);
+                    float aMin = a.Min(p => Vector2.Dot(p, axis)), aMax = a.Max(p => Vector2.Dot(p, axis));
+                    float bMin = b.Min(p => Vector2.Dot(p, axis)), bMax = b.Max(p => Vector2.Dot(p, axis));
+                    if (aMax <= bMin || bMax <= aMin)
+                        return false;
+                }
+            return true;
         }
 
         /// <summary>

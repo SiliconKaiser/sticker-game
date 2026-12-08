@@ -41,19 +41,18 @@ namespace StickerGame.GameEditor
         // Colour grade.
         const float Exposure = 1.0f, Saturation = 25f, BloomThreshold = 1.1f, BloomIntensity = 0.3f;
         const float TexelsPerMetre = 40f;
+        /// <summary>The trim's lightmap texels are this much finer (its faces are only a few cm wide).</summary>
+        const float TrimLightmapScale = 4f;
 
         // Texture tiles (metres per repeat) and materials.
         const float PlasterTile = 2.2f, CeilingTile = 3.3f, FloorTile = 2.86f, ClothTile = 0.83f, WoodTile = 1.83f;
         /// <summary>
-        /// The trim and the door are oak (Poly Haven's veneer, its mean colour the door's); the trim is stained a little
-        /// darker. Linear colours multiplying the texture.
+        /// The trim and the door's frame are oak (Poly Haven's veneer), stained a little darker. A linear colour
+        /// multiplying the texture.
         /// </summary>
-        static readonly Color TrimStain = new Color(0.83f, 0.8f, 0.81f), DoorStain = Color.white;
-        /// <summary>
-        /// The work table is painted (its wood's grain still shows in the normal map): a cool slate green-blue, so it stands
-        /// out from the warm floorboards and plaster. sRGB.
-        /// </summary>
-        static readonly Color TablePaint = new Color(0.27f, 0.42f, 0.43f);
+        static readonly Color TrimStain = new Color(0.83f, 0.8f, 0.81f);
+        /// <summary>The door is painted a muted brick red (its oak's grain still shows in the normal map). sRGB.</summary>
+        static readonly Color DoorPaint = new Color32(112, 56, 51, 255);
         /// <summary>
         /// The mural band is freshly painted: lighter and smoother than the plaster around it (its texture only faintly
         /// in the normal map), so the band's top edge shows where no sticker is yet. sRGB.
@@ -262,7 +261,9 @@ namespace StickerGame.GameEditor
             wood.Sweep(broken, new[] { (0f, 0f), (0.02f, 0f), (0.02f, 0.15f), (0.012f, 0.165f), (0.01f, Room.SkirtingHeight), (0f, Room.SkirtingHeight) });
             foreach ((float x, float z) in new[] { (xw, zs), (xw, D), (W, D), (W, zs) })
                 wood.Box(new Vector3(x, 0f, z), new Vector3(x + P, H, z + P));
-            look.Add("Skirting and corner rails", wood, look.Textured("Trim wood", "wood", 0.45f, TrimStain));
+            // Finer lightmap texels: at the room's 2.5 cm a rail's 4 cm faces got under two, and floor light bled into them
+            // where they meet the skirting.
+            look.Add("Skirting and corner rails", wood, look.Textured("Trim wood", "wood", 0.45f, TrimStain)).scaleInLightmap = TrimLightmapScale;
 
             var crown = new MeshBuilder(1f);
             crown.Sweep(closed, new[] { (0f, H - 0.17f), (0.02f, H - 0.16f), (0.03f, H - 0.13f), (0.06f, H - 0.09f), (0.1f, H - 0.05f), (0.13f, H - 0.03f), (0.15f, H - 0.02f), (0.15f, H) }); // no top face: it would lie in the ceiling
@@ -311,7 +312,9 @@ namespace StickerGame.GameEditor
             float z = -Room.PieceThickness; // the wall
             var door = new MeshBuilder(WoodTile, woodGrain: true);
             door.Box(new Vector3(l, 0, z - DoorRecess), new Vector3(r, top, z - 0.02f));
-            look.Add("Door", door, look.Textured("Door wood", "wood", 0.5f, DoorStain));
+            foreach ((float y0, float y1) in new[] { (0.25f, 0.95f), (1.15f, 1.85f) }) // its raised panels
+                door.Box(new Vector3(l + 0.12f, y0, z - 0.025f), new Vector3(r - 0.12f, y1, z - 0.015f));
+            look.Add("Door", door, look.PaintedSurface("Door paint", DoorPaint.linear, "wood", 0.5f, smoothness: 0.3f));
             var trim = new MeshBuilder(WoodTile, woodGrain: true);
             trim.Box(new Vector3(l - c, 0, z), new Vector3(l, top + c, 0f));
             trim.Box(new Vector3(r, 0, z), new Vector3(r + c, top + c, 0f));
@@ -319,9 +322,7 @@ namespace StickerGame.GameEditor
             trim.Box(new Vector3(l, 0, z - DoorRecess), new Vector3(l + 0.005f, top, z)); // jambs
             trim.Box(new Vector3(r - 0.005f, 0, z - DoorRecess), new Vector3(r, top, z));
             trim.Box(new Vector3(l, top - 0.005f, z - DoorRecess), new Vector3(r, top, z));
-            foreach ((float y0, float y1) in new[] { (0.25f, 0.95f), (1.15f, 1.85f) })
-                trim.Box(new Vector3(l + 0.12f, y0, z - 0.025f), new Vector3(r - 0.12f, y1, z - 0.015f));
-            look.Add("Door frame", trim, look.Material("Trim wood"));
+            look.Add("Door frame", trim, look.Material("Trim wood")).scaleInLightmap = TrimLightmapScale;
             var handle = new MeshBuilder(1f);
             handle.Box(new Vector3(l + 0.06f, 0.98f, z - 0.02f), new Vector3(l + 0.17f, 1.01f, z + 0.03f));
             look.Add("Door handle", handle, look.Plain("Brass", new Color(0.75f, 0.55f, 0.2f), 0.7f, metallic: 0.9f));
@@ -361,10 +362,12 @@ namespace StickerGame.GameEditor
                 string path = $"{Art}/Props/{spot.Model}.fbx";
                 var importer = (ModelImporter)AssetImporter.GetAtPath(path)
                                ?? throw new InvalidOperationException($"Missing {path} (tools/props/export_props.py).");
-                if (importer.materialImportMode != ModelImporterMaterialImportMode.None || !importer.generateSecondaryUV)
+                if (importer.materialImportMode != ModelImporterMaterialImportMode.None || !importer.generateSecondaryUV ||
+                    !importer.isReadable)
                 {
                     importer.materialImportMode = ModelImporterMaterialImportMode.None;
                     importer.generateSecondaryUV = true;
+                    importer.isReadable = true; // its mesh collider, in the player too
                     importer.SaveAndReimport();
                 }
                 var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -379,12 +382,17 @@ namespace StickerGame.GameEditor
                 b = Bounds(instance);
                 instance.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);
                 pivot.SetPositionAndRotation(spot.Base, spot.Rotation);
-                string normalMap = $"{Art}/Props/{spot.Model}-normal.jpg";
-                Material material = spot.Model == "table"
-                    ? look.PaintedProp(spot.Model, TablePaint.linear, normalMap)
-                    : look.Prop(spot.Model, $"{Art}/Props/{spot.Model}-color.jpg", normalMap);
+                // Its colour map from prepare_room_textures.py (the table's stain), its normal map as exported.
+                Material material = look.Prop(spot.Model, $"{Art}/Textures/{spot.Model}-color.jpg", $"{Art}/Props/{spot.Model}-normal.jpg");
                 foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>())
+                {
                     renderer.sharedMaterials = Enumerable.Repeat(material, renderer.sharedMaterials.Length).ToArray();
+                    // It collides as drawn (a piece can slide under the table and lean on its legs); the room's layout
+                    // (Room) has only its spot.
+                    renderer.gameObject.AddComponent<MeshCollider>().sharedMesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                    if (spot.HoldsStickers)
+                        renderer.gameObject.AddComponent<SetDownSurface>();
+                }
             }
         }
 
@@ -546,22 +554,11 @@ namespace StickerGame.GameEditor
             }
 
             /// <summary>A surface painted one colour, its texture only in the normal map (at this strength).</summary>
-            public Material PaintedSurface(string name, Color linear, string texture, float normalStrength)
+            public Material PaintedSurface(string name, Color linear, string texture, float normalStrength, float smoothness = 0.12f)
             {
-                Material m = Lit(name, 0.12f);
+                Material m = Lit(name, smoothness);
                 m.SetColor("_BaseColor", linear.gamma);
                 Normal(m, $"{Art}/Textures/{texture}-normal.jpg", normalStrength);
-                return Save(name, m);
-            }
-
-            /// <summary>A prop painted one colour over its own normal map.</summary>
-            public Material PaintedProp(string name, Color linear, string normalMap)
-            {
-                if (_materials.TryGetValue(name, out Material existing))
-                    return existing;
-                Material m = Lit(name, 0.3f);
-                m.SetColor("_BaseColor", linear.gamma);
-                Normal(m, normalMap, 1f);
                 return Save(name, m);
             }
 
