@@ -168,10 +168,37 @@ def neighbour_vote(labels: np.ndarray, region: np.ndarray, exclude: int) -> int:
     return int(np.bincount(values).argmax())
 
 
-def remove_thin_parts(labels: np.ndarray, radius: int, min_area: float, rounds: int) -> np.ndarray:
-    """Give thin parts (narrower than 2 * radius) and detached fragments to the neighbour they touch most."""
-    labels = labels.copy()
+def thin_parts(mask: np.ndarray, radius: int, min_area: float, max_corner: int | None = None) -> list[np.ndarray]:
+    """
+    A piece's thin parts (narrower than 2 * radius), as masks. What opening rounds off at a corner isn't one: small
+    (under min_area) and short (no longer than max_corner, default 2 * radius). A sliver is small too, but long, so it is
+    one.
+    """
+    max_corner = 2 * radius if max_corner is None else max_corner
     footprint = disk(radius)
+    opened = ndimage.binary_opening(mask, structure=footprint)
+    parts, n = ndimage.label(opened)
+    if n == 0:
+        return []
+    if n > 1:  # keep the biggest solid part
+        sizes = ndimage.sum(opened, parts, range(1, n + 1))
+        opened = parts == (1 + int(np.argmax(sizes)))
+    body = ndimage.binary_dilation(opened, structure=footprint) & mask  # opening's own pixels + rounding
+    pieces, m = ndimage.label(mask & ~body)
+    found = []
+    for k, box in enumerate(ndimage.find_objects(pieces), start=1):
+        region = pieces == k
+        length = max(s.stop - s.start for s in box)
+        if region.sum() < min_area and length <= max_corner:
+            continue  # a rounded-off corner
+        found.append(region)
+    return found
+
+
+def remove_thin_parts(labels: np.ndarray, radius: int, min_area: float, rounds: int,
+                      max_corner: int | None = None) -> np.ndarray:
+    """Give thin parts (narrower than 2 * radius, thin_parts) and detached fragments to the neighbour they touch most."""
+    labels = labels.copy()
     for _ in range(rounds):
         moved = 0
         for piece, box in enumerate(ndimage.find_objects(labels + 1)):
@@ -180,21 +207,7 @@ def remove_thin_parts(labels: np.ndarray, radius: int, min_area: float, rounds: 
             pad = radius + 3
             box = tuple(slice(max(0, s.start - pad), s.stop + pad) for s in box)
             crop = labels[box]
-            mask = crop == piece
-            opened = ndimage.binary_opening(mask, structure=footprint)
-            parts, n = ndimage.label(opened)
-            if n > 1:  # keep the biggest solid part
-                sizes = ndimage.sum(opened, parts, range(1, n + 1))
-                opened = parts == (1 + int(np.argmax(sizes)))
-            if n == 0:
-                continue
-            body = ndimage.binary_dilation(opened, structure=footprint) & mask  # opening's own pixels + rounding
-            thin = mask & ~body
-            pieces, m = ndimage.label(thin)
-            for k in range(1, m + 1):
-                region = pieces == k
-                if region.sum() < min_area:
-                    continue  # a rounded-off corner, not a thin part
+            for region in thin_parts(crop == piece, radius, min_area, max_corner):
                 target = neighbour_vote(crop, region, piece)
                 if target != piece:
                     crop[region] = target

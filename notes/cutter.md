@@ -59,6 +59,11 @@ cut-out object, holes, most of their edge borrowed from silhouettes) are checked
 9. **Fit the cells:** it runs `export.py`'s cell grid itself, and where the cells can't follow the art (a sliver about a
    cell wide squeezed between other pieces, so two pieces touch in the pixels but not in the cells, or the other way
    round) it smooths the cut there (a majority filter, a little wider each round) until `export.py` will accept it.
+10. **No slivers:** a part of a piece under 1 cm wide and over 1 cm long goes to a neighbour after every round of 8–9,
+   and the cut stops with an error if one is left. Region growing can send a tendril a pixel wide along a cheap path
+   into a neighbour's ground; doubled to full size, it was a 2 px sliver, which the outline kept as a long spike (the
+   neighbour got the matching slot). Step 8 used to keep any thin part smaller than a rounded-off corner, however long
+   it was; now only short ones count as corners (`cut.py`'s `thin_parts`).
 
 Outputs in `--out-dir`: `outlines.png` (the cuts on the mural), `check.png` (by kind: green silhouettes, yellow
 objects with surroundings, blue halves, red pieces still flagged as dough), `labels.png`, `stats.json`.

@@ -41,7 +41,7 @@ from skimage.measure import regionprops
 
 sys.path.insert(0, str(Path(__file__).parent))
 from cut import (boundaries, compact, contour_strength, draw_outlines, initial_seeds, log, merge_small,  # noqa: E402
-                 pixel_graph, remove_thin_parts, smooth_cuts, wavy_lines)
+                 pixel_graph, remove_thin_parts, smooth_cuts, thin_parts, wavy_lines)
 
 from regions import lengthen_short_contacts, merge_enclosed  # noqa: E402
 import export  # noqa: E402
@@ -707,6 +707,7 @@ def main() -> None:
     # Lengthening contacts and fitting the cells move borders a little, which can make a new short contact with the
     # band's edge: round again until none is left.
     min_edge = args.min_edge_cm / cm_per_px
+    sliver, sliver_long = max(1, round(0.5 / cm_per_px)), round(1 / cm_per_px)  # parts under 1 cm wide, over 1 cm long
     for attempt in range(4):
         labels_full, _ = merge_enclosed(labels_full)
         labels_full = widen_edge_contacts(labels_full, walls_full, min_edge)
@@ -716,12 +717,21 @@ def main() -> None:
         if enclosed:
             raise SystemExit(f"lengthening short contacts left {enclosed} pieces inside another")
         labels_full = compact(fit_cells(labels_full, walls_full, round(2 / cm_per_px)))
+        # The steps above move borders: no sliver may come out of them (thin_parts: a long one isn't a corner).
+        labels_full = compact(remove_thin_parts(labels_full, sliver, min_area=math.inf, rounds=3, max_corner=sliver_long))
         left = short_edge_runs(labels_full, walls_full, min_edge * 0.8)
         if not left:
             break
         log(f"  edges: {len(left)} short contacts again after fitting the cells")
     else:
         raise SystemExit(f"{len(left)} pieces still touch the band's edge too briefly: {left}")
+    slivers = []
+    for p, box in enumerate(ndimage.find_objects(labels_full + 1)):
+        if box is not None:
+            box = tuple(slice(max(0, s.start - 2), s.stop + 2) for s in box)
+            slivers += [(p, int(r.sum())) for r in thin_parts(labels_full[box] == p, sliver, math.inf, sliver_long)]
+    if slivers:
+        raise SystemExit(f"slivers (piece, px) left after the cleanup: {slivers}")
     count = labels_full.max() + 1
     kinds = np.array([np.bincount(kind_map.ravel()[labels_full.ravel() == p], minlength=4).argmax()
                       for p in range(count)], np.int8)

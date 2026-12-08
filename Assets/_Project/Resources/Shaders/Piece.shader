@@ -7,6 +7,8 @@
 //   pores as dots, darker; a face along them (its left and right edges) shows long grain: stripes along the edge; any
 //   slanted edge shows the mix in between,
 // - _Placed: the wood is flat matte white instead (a correctly placed piece's edges),
+// - seams: the front darkens in a thin line along the outline (the texture's alpha is the distance to it, 0 to
+//   PieceArt.SeamReach), so the cuts between pieces show until a finished section's seamless picture covers them,
 // - the band's gilt frame (second UV x = 2, FrameArt): textures shared by every piece (_FrameColor, _FrameNormal,
 //   _FrameArm: occlusion, roughness, metallic; set globally), its normal map in the mesh's tangent frame; flat where
 //   the second UV's y is 1 (its ends and back: no normal map),
@@ -153,6 +155,9 @@ Shader "StickerGame/Piece"
                 return c;
             }
 
+            static const float SeamEdge = 0.34; // alpha: 1 mm of 3 mm
+            static const half SeamDepth = 0.75;
+
             half4 Frag(Varyings input) : SV_Target
             {
                 bool frame = input.surface.x > 1.5;
@@ -189,7 +194,14 @@ Shader "StickerGame/Piece"
                     }
                 }
                 else
-                    albedo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb;
+                {
+                    half4 front = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
+                    // A groove about 1 mm wide on each side of the cut (alpha 1 = 3 mm away), smoothed over a pixel.
+                    float w = max(fwidth(front.a), 1e-4);
+                    half seam = 1 - smoothstep(SeamEdge - w, SeamEdge + w, front.a);
+                    albedo = front.rgb * (1 - SeamDepth * seam);
+                    smoothness *= 1 - seam;
+                }
                 albedo = lerp(albedo, _Highlight.rgb, _Highlight.a);
                 emission += (albedo * 0.85 + 0.15) * _Glow + _Highlight.rgb * (_Highlight.a * 0.6);
 

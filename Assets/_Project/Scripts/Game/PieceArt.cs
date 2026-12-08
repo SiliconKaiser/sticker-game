@@ -122,6 +122,11 @@ namespace StickerGame.Game
         /// <summary>A snap's shared-border glow: a Gaussian falloff (in label-map pixels, 2 mm each) to either side.</summary>
         const float GlowSigmaPixels = 1.9f;
         const int GlowReachPixels = 6;
+        /// <summary>
+        /// The texture's alpha is the distance to the piece's outline, up to this far (m): Piece.shader draws the seam
+        /// between pieces from it (a finished section's seamless picture covers them).
+        /// </summary>
+        public const float SeamReach = 0.003f;
 
         /// <summary>The mural around the piece, a cell's margin all round; its outline cuts it.</summary>
         public readonly Texture2D Texture;
@@ -196,9 +201,15 @@ namespace StickerGame.Game
                 int mx = Mathf.Clamp(originX + px, 0, mural.Width - 1), my = Mathf.Clamp(originY + py, 0, mural.Height - 1);
                 int i = py * width + px;
                 pixels[i] = mural.Pixel(mx, my);
-                pixels[i].a = 255;
                 own[i] = mural.Label(originX + px, originY + py) == piece.IndexInWall;
             }
+            var quadMin = new Vector2(minX, minY) * cellMeters;
+            var quadSize = new Vector2(cellsWide, cellsHigh) * cellMeters;
+            Vector2[] outline = mural.Outline(piece.IndexInWall);
+            var points = new Vector2[outline.Length];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = outline[i] * cellMeters;
+            WriteSeamDistance(pixels, width, height, quadMin, quadSize, points);
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, true)
             {
                 name = $"Piece {piece.Id}",
@@ -209,12 +220,6 @@ namespace StickerGame.Game
             texture.SetPixels32(pixels);
             texture.Apply(true, true);
 
-            var quadMin = new Vector2(minX, minY) * cellMeters;
-            var quadSize = new Vector2(cellsWide, cellsHigh) * cellMeters;
-            Vector2[] outline = mural.Outline(piece.IndexInWall);
-            var points = new Vector2[outline.Length];
-            for (int i = 0; i < points.Length; i++)
-                points[i] = outline[i] * cellMeters;
             int wallWidth = mural.Width / ppc, wallHeight = mural.Height / ppc;
             List<FrameArt.Run> runs = FrameArt.Runs(outline, wallWidth, wallHeight, cellMeters, mitreStart, mitreEnd);
             float Edge(FrameArt.Run run) => run.Top ? wallHeight * cellMeters : 0f;
@@ -304,6 +309,40 @@ namespace StickerGame.Game
             mesh.SetTriangles(indices, 0);
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        /// <summary>
+        /// Sets each pixel's alpha to its centre's distance to the outline, SeamReach as 255: per edge, only the pixels
+        /// within reach of it are visited.
+        /// </summary>
+        static void WriteSeamDistance(Color32[] pixels, int width, int height, Vector2 quadMin, Vector2 quadSize, Vector2[] points)
+        {
+            var nearest = new float[pixels.Length];
+            for (int i = 0; i < nearest.Length; i++)
+                nearest[i] = SeamReach;
+            Vector2 pixel = new Vector2(quadSize.x / width, quadSize.y / height);
+            for (int e = 0; e < points.Length; e++)
+            {
+                Vector2 a = points[e], b = points[(e + 1) % points.Length];
+                int x0 = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.x, b.x) - SeamReach - quadMin.x) / pixel.x));
+                int x1 = Mathf.Min(width - 1, Mathf.CeilToInt((Mathf.Max(a.x, b.x) + SeamReach - quadMin.x) / pixel.x));
+                int y0 = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.y, b.y) - SeamReach - quadMin.y) / pixel.y));
+                int y1 = Mathf.Min(height - 1, Mathf.CeilToInt((Mathf.Max(a.y, b.y) + SeamReach - quadMin.y) / pixel.y));
+                Vector2 ab = b - a;
+                float length2 = Mathf.Max(ab.sqrMagnitude, 1e-12f);
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    var p = new Vector2(quadMin.x + (x + 0.5f) * pixel.x, quadMin.y + (y + 0.5f) * pixel.y);
+                    float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / length2);
+                    float d = (p - (a + t * ab)).magnitude;
+                    int i = y * width + x;
+                    if (d < nearest[i])
+                        nearest[i] = d;
+                }
+            }
+            for (int i = 0; i < pixels.Length; i++)
+                pixels[i].a = (byte)Mathf.RoundToInt(nearest[i] / SeamReach * 255f);
         }
 
         delegate void FrameAdder(List<Vector3> vertices, List<Vector3> normals, List<Vector4> tangents, List<Vector2> uvs,

@@ -1393,6 +1393,17 @@ namespace StickerGame.Game
                     case "progress":
                         Progress(game);
                         break;
+                    case "seams": // the same, up close where most placed pieces meet: the cuts between them show
+                    {
+                        Progress(game);
+                        Session session = game._session;
+                        Piece most = session.Pieces.Where(p => session.GroupOfPiece(p.Id).State == GroupState.Correct &&
+                                                                !session.IsSectionComplete(p.Section))
+                            .OrderByDescending(p => p.Neighbors.Count(n => session.GroupOfPiece(n).State == GroupState.Correct))
+                            .First();
+                        Face(game, most.HomeWall, new Vector2(most.Centroid.X + 0.5f, most.Centroid.Y + 0.5f), 0.7f);
+                        break;
+                    }
                     case "complete":
                         Complete(game);
                         break;
