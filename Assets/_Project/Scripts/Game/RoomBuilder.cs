@@ -116,18 +116,18 @@ namespace StickerGame.Game
         /// <summary>The north windows: width, sill height, where the arch springs (its radius is half the width).</summary>
         public const float WindowWidth = 1.1f, WindowSill = 2.15f, WindowSpring = 3.0f;
         public const float WindowTop = WindowSpring + WindowWidth / 2;
-        /// <summary>
-        /// Mouldings: skirting (height, depth), the rails right under and over the band (height, depth: as deep as a
-        /// piece, so their square edge along the band is flush with the picture; the dado rail's is the ledge the band's
-        /// bottom row rests on), crown.
-        /// </summary>
+        /// <summary>Mouldings: skirting (height, depth), crown.</summary>
         public const float SkirtingHeight = 0.175f, SkirtingDepth = 0.02f;
-        public const float RailHeight = 0.10f, RailDepth = PieceThickness;
         public const float CrownHeight = 0.17f, CrownDepth = 0.15f;
+        /// <summary>
+        /// The band's frame (FrameArt), carried by the pieces along its edges, reaches at most this far out from the
+        /// band, above and below it: that wall is kept free of stickers.
+        /// </summary>
+        public const float FrameWidth = 0.10f;
         /// <summary>Furniture this close to a wall must stay below the dado rail.</summary>
         const float NearWall = 0.3f;
         /// <summary>Furniture against a wall must stay this far below the mural band.</summary>
-        const float BelowBand = MuralBottom - RailHeight - 0.02f;
+        const float BelowBand = MuralBottom - FrameWidth - 0.02f;
         /// <summary>Free wall for stickers: from this high (clear of the skirting) up to this high.</summary>
         const float LowestSticker = SkirtingHeight + 0.015f, HighestSticker = 2.4f;
         /// <summary>Anything within this distance in front of a wall (or set into it) keeps stickers off that part.</summary>
@@ -144,10 +144,6 @@ namespace StickerGame.Game
         public readonly float BandTop;
         public readonly Transform Root;
         public readonly Transform[] WallFrames;
-        /// <summary>
-        /// The dado rail's colliders. Loose pieces pass through it: one landing on its ledge looked stuck to the wall.
-        /// </summary>
-        public readonly List<Collider> DadoRail = new List<Collider>();
         /// <summary>Per wall, where stickers can go: the band plus the free wall above and below it.</summary>
         public WallArea[] Areas { get; private set; }
         public readonly List<ScatterArea> ScatterAreas = new List<ScatterArea>();
@@ -192,8 +188,8 @@ namespace StickerGame.Game
             {
                 if (wall.Height != walls[0].Height)
                     throw new ArgumentException($"{wall.Name}'s band isn't as tall as {walls[0].Name}'s.");
-                if (MuralBottom + wall.Height * cellMeters + RailHeight > WindowSill - 0.05f)
-                    throw new ArgumentException($"{wall.Name}'s mural and its top rail reach the windows.");
+                if (MuralBottom + wall.Height * cellMeters + FrameWidth > WindowSill - 0.05f)
+                    throw new ArgumentException($"{wall.Name}'s mural and its frame reach the windows.");
             }
             var room = new Room(walls, cellMeters);
             room.BuildShell();
@@ -258,11 +254,9 @@ namespace StickerGame.Game
             Box("Door frame top", new Vector3((SouthMuralEnd + Width) / 2, DoorTop + DoorCasing / 2, -P / 2),
                 new Vector3(Width - SouthMuralEnd, DoorCasing, P)).AddComponent<PastWallEdge>();
 
-            // Mouldings: skirting and the band's rails (they stop at the door frame), the crown all round; a rail in
-            // every corner, floor to ceiling.
+            // Mouldings: skirting (it stops at the door frame), the crown all round; a rail in every corner, floor to
+            // ceiling.
             Moulding("Skirting", SkirtingHeight / 2, SkirtingHeight, SkirtingDepth, true);
-            DadoRail.AddRange(Moulding("Dado rail", MuralBottom - RailHeight / 2, RailHeight, RailDepth, true));
-            Moulding("Top rail", BandTop + RailHeight / 2, RailHeight, RailDepth, true);
             Moulding("Crown moulding", Height - CrownHeight / 2, CrownHeight, CrownDepth, false);
             foreach ((float x, float z) in new[] { (xw, zs), (xw, Depth), (Width, Depth), (Width, zs) })
                 Box("Corner rail", new Vector3(x + P / 2, Height / 2, z + P / 2), new Vector3(P, Height, P))
@@ -324,7 +318,7 @@ namespace StickerGame.Game
                 bool byAWall = footprint.min.x < NearWall || footprint.min.z < NearWall ||
                                footprint.max.x > Width - NearWall || footprint.max.z > Depth - NearWall;
                 if (byAWall && prop.Size.y > BelowBand)
-                    throw new InvalidOperationException($"The {prop.Model} ({prop.Size.y:F2} m) stands by a wall and reaches the dado rail.");
+                    throw new InvalidOperationException($"The {prop.Model} ({prop.Size.y:F2} m) stands by a wall and reaches the band's frame.");
             }
 
             ScatterAreas.Add(new ScatterArea("Floor", FloorWallGap, FloorWallGap, Width - FloorWallGap, Depth - FloorWallGap));
@@ -334,8 +328,9 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Free wall rows below and above each band, minus every solid box (not a wall) that stands within ObstacleReach
-        /// in front of the wall or is set into it: the mouldings, the windows.
+        /// Free wall rows below and above each band, minus the band's frame (FrameWidth either side of it) and every solid
+        /// box (not a wall) that stands within ObstacleReach in front of the wall or is set into it: the mouldings, the
+        /// windows.
         /// </summary>
         void BuildAreas()
         {
@@ -367,6 +362,9 @@ namespace StickerGame.Game
                     obstacles.Add(Rect.MinMaxRect(min.x - ObstacleMargin, min.y - ObstacleMargin,
                         max.x + ObstacleMargin, max.y + ObstacleMargin));
                 }
+                float band = _walls[w].Height * _cell;
+                obstacles.Add(Rect.MinMaxRect(float.MinValue / 4, -FrameWidth - ObstacleMargin, float.MaxValue / 4, 0f));
+                obstacles.Add(Rect.MinMaxRect(float.MinValue / 4, band, float.MaxValue / 4, band + FrameWidth + ObstacleMargin));
                 float cell = _cell;
                 Areas[w] = new WallArea(_walls[w], below, above, (x, y) =>
                 {

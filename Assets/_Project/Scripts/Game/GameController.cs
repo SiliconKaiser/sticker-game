@@ -254,8 +254,11 @@ namespace StickerGame.Game
             float loaded = Time.realtimeSinceStartup;
 
             var art = _art = new PieceArt[_session.Pieces.Count];
+            FrameArt frame = FrameArt.Load();
+            // The strip turns a corner between walls: their frames meet in mitres there (not at its two ends).
             foreach (Piece piece in _session.Pieces)
-                art[piece.Id] = PieceArt.Build(piece, _murals[piece.HomeWall], _cell);
+                art[piece.Id] = PieceArt.Build(piece, _murals[piece.HomeWall], _cell, frame,
+                    level.StripStart(piece.HomeWall) * _cell, piece.HomeWall > 0, piece.HomeWall < walls.Length - 1);
 
             _views = new StickerViews(_session, _level, _room, art, _cell, _player.Controller);
             foreach (Group group in _session.Groups.Where(g => g.State == GroupState.Correct).ToList())
@@ -1453,7 +1456,7 @@ namespace StickerGame.Game
                         AimHeldAtOwnSpot(game, wall: 2, offset: Vector2.zero);
                         game._showDebug = true;
                         break;
-                    case "trim": // the north-west corner close up: its rail, the band's rails, placed pieces' edges
+                    case "trim": // the north-west corner close up: its rail, the band's frame, placed pieces' edges
                         Progress(game);
                         game._player.SetPose(new Vector3(0.9f, 0f, game._room.Depth - 1.1f), 0f, 0f);
                         game._player.LookAt(new Vector3(0f, 1.0f, game._room.Depth));

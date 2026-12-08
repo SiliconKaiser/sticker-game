@@ -50,7 +50,8 @@ namespace StickerGame.Game
             UnityEngine.Object.Destroy(labels);
         }
 
-        static (Vector2[][], int[][]) LoadOutlines(WallSpec wall)
+        /// <summary>Every piece's outline and its triangles (tools/cutter/outlines.py).</summary>
+        public static (Vector2[][] Outlines, int[][] Triangles) LoadOutlines(WallSpec wall)
         {
             string resource = wall.Art + "-outlines";
             var asset = Resources.Load<TextAsset>(resource);
@@ -108,7 +109,8 @@ namespace StickerGame.Game
     /// z = 0 facing −z, its back at z = Thickness), so placing a piece is just positioning its group. The piece is a
     /// slab of wood cut along its outline: the mural on the front, wood on the sides and back. Its sides tell the
     /// slab's wood from its front by the mesh's second UV (x = 1 on wood), and Piece.shader draws the wood's grain from
-    /// the positions, so the grain runs up the mural.
+    /// the positions, so the grain runs up the mural. A piece along the band's top or bottom edge also carries its run
+    /// of the band's frame (FrameArt), as the mesh's second submesh.
     /// </summary>
     public sealed class PieceArt
     {
@@ -130,11 +132,14 @@ namespace StickerGame.Game
         public readonly Vector2 QuadSize;
         /// <summary>Rectangles covering the piece's cells exactly, in mural meters (its colliders).</summary>
         public readonly Rect[] Boxes;
+        /// <summary>Boxes round its runs of frame, in mural meters (colliders too); none off the band's edges.</summary>
+        public readonly Bounds[] FrameBoxes;
         readonly bool[] _own;
         readonly int _pixelWidth, _pixelHeight;
 
-        PieceArt(Texture2D texture, bool[] own, Vector2 quadMin, Vector2 quadSize, Rect[] boxes, Mesh solid, Mesh flat)
+        PieceArt(Texture2D texture, bool[] own, Vector2 quadMin, Vector2 quadSize, Rect[] boxes, Bounds[] frameBoxes, Mesh solid, Mesh flat)
         {
+            FrameBoxes = frameBoxes;
             Texture = texture;
             _own = own;
             _pixelWidth = texture.width;
@@ -154,7 +159,12 @@ namespace StickerGame.Game
             return px >= 0 && py >= 0 && px < _pixelWidth && py < _pixelHeight && _own[py * _pixelWidth + px];
         }
 
-        public static PieceArt Build(Piece piece, MuralArt mural, float cellMeters)
+        /// <summary>
+        /// <paramref name="stripOffset"/>: where the piece's wall starts along the strip (m); <paramref name="mitreStart"/>
+        /// and <paramref name="mitreEnd"/>: whether the strip turns a corner at the wall's start and end (FrameArt).
+        /// </summary>
+        public static PieceArt Build(Piece piece, MuralArt mural, float cellMeters, FrameArt frame, float stripOffset,
+            bool mitreStart, bool mitreEnd)
         {
             int ppc = mural.PixelsPerCell;
             int minX = piece.Min.X - 1, minY = piece.Min.Y - 1;
@@ -189,16 +199,28 @@ namespace StickerGame.Game
             var points = new Vector2[outline.Length];
             for (int i = 0; i < points.Length; i++)
                 points[i] = outline[i] * cellMeters;
-            Mesh solid = Slab(piece.Id, points, mural.OutlineTriangles(piece.IndexInWall), quadMin, quadSize);
-            return new PieceArt(texture, own, quadMin, quadSize, CellBoxes(piece, cellMeters), solid,
+            int wallWidth = mural.Width / ppc, wallHeight = mural.Height / ppc;
+            List<FrameArt.Run> runs = FrameArt.Runs(outline, wallWidth, wallHeight, cellMeters, mitreStart, mitreEnd);
+            float Edge(FrameArt.Run run) => run.Top ? wallHeight * cellMeters : 0f;
+            Mesh solid = Slab(piece.Id, points, mural.OutlineTriangles(piece.IndexInWall), quadMin, quadSize,
+                (vertices, normals, tangents, uvs, surface, indices) =>
+                {
+                    foreach (FrameArt.Run run in runs)
+                        frame.AddRun(run, Edge(run), stripOffset, vertices, normals, tangents, uvs, surface, indices);
+                });
+            var frameBoxes = new Bounds[runs.Count];
+            for (int i = 0; i < runs.Count; i++)
+                frameBoxes[i] = frame.Box(runs[i], Edge(runs[i]));
+            return new PieceArt(texture, own, quadMin, quadSize, CellBoxes(piece, cellMeters), frameBoxes, solid,
                 Quad($"Piece {piece.Id} front quad", quadMin, quadSize));
         }
 
         /// <summary>
         /// The slab: the outline's triangles as the front (z = 0, facing −z) and the back (z = Thickness), and its sides
-        /// between them, smooth where the outline bends gently.
+        /// between them, smooth where the outline bends gently; and whatever <paramref name="addFrame"/> adds (its runs of
+        /// frame) as a second submesh, when it adds any.
         /// </summary>
-        static Mesh Slab(int id, Vector2[] points, int[] triangles, Vector2 quadMin, Vector2 quadSize)
+        static Mesh Slab(int id, Vector2[] points, int[] triangles, Vector2 quadMin, Vector2 quadSize, FrameAdder addFrame)
         {
             int n = points.Length;
             var vertices = new List<Vector3>(6 * n);
@@ -248,15 +270,30 @@ namespace StickerGame.Game
                 indices.AddRange(new[] { k, k + 1, k + 2, k, k + 2, k + 3 });
             }
 
+            var tangents = new List<Vector4>(vertices.Count);
+            for (int i = 0; i < vertices.Count; i++)
+                tangents.Add(new Vector4(1f, 0f, 0f, 1f));
+            var frameIndices = new List<int>();
+            addFrame(vertices, normals, tangents, uvs, surface, frameIndices);
+
             var mesh = new Mesh { name = $"Piece {id} slab" };
+            if (vertices.Count > 65535)
+                mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
+            mesh.SetTangents(tangents);
             mesh.SetUVs(0, uvs);
             mesh.SetUVs(1, surface);
+            mesh.subMeshCount = frameIndices.Count > 0 ? 2 : 1;
             mesh.SetTriangles(indices, 0);
+            if (frameIndices.Count > 0)
+                mesh.SetTriangles(frameIndices, 1);
             mesh.RecalculateBounds();
             return mesh;
         }
+
+        delegate void FrameAdder(List<Vector3> vertices, List<Vector3> normals, List<Vector4> tangents, List<Vector2> uvs,
+            List<Vector2> surface, List<int> indices);
 
         /// <summary>The piece's cells as few rectangles: runs along each row, merged with the same runs above.</summary>
         static Rect[] CellBoxes(Piece piece, float cellMeters)

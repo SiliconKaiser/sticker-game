@@ -66,7 +66,6 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
 - **Telling correct from misplaced head-on:** only the white edges tell them apart, and they show at an angle. If
   that isn't enough, a small bevel on the front edge would show a thin white rim straight on (but grooves between
   placed pieces until the section is finished).
-- **The dado rail blocks placing pieces** where it sits. Maybe acceptable.
 - **Furniture keeps about 1.5 m clear of the walls** (full game): blocking objects like the table should leave room
   to strafe along a wall while looking at it. Today the table is close enough that Fabian bumps into it.
 

@@ -7,6 +7,9 @@
 //   pores as dots, darker; a face along them (its left and right edges) shows long grain: stripes along the edge; any
 //   slanted edge shows the mix in between,
 // - _Placed: the wood is flat matte white instead (a correctly placed piece's edges),
+// - the band's gilt frame (second UV x = 2, FrameArt): textures shared by every piece (_FrameColor, _FrameNormal,
+//   _FrameArm: occlusion, roughness, metallic; set globally), its normal map in the mesh's tangent frame; flat where
+//   the second UV's y is 1 (its ends and back: no normal map),
 // - a glow for effects, a highlight (the whole piece tinted toward _Highlight.rgb by _Highlight.a),
 Shader "StickerGame/Piece"
 {
@@ -29,6 +32,10 @@ Shader "StickerGame/Piece"
 
         TEXTURE2D(_BaseMap);
         SAMPLER(sampler_BaseMap);
+        TEXTURE2D(_FrameColor);
+        SAMPLER(sampler_FrameColor);
+        TEXTURE2D(_FrameNormal);
+        TEXTURE2D(_FrameArm);
 
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
@@ -59,6 +66,7 @@ Shader "StickerGame/Piece"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
+                float4 tangentOS : TANGENT;
                 float2 uv : TEXCOORD0;
                 float2 surface : TEXCOORD1;
             };
@@ -71,7 +79,8 @@ Shader "StickerGame/Piece"
                 float3 normalWS : TEXCOORD2;
                 float3 positionOS : TEXCOORD3;
                 float3 normalOS : TEXCOORD4;
-                float wood : TEXCOORD5;
+                float2 surface : TEXCOORD5;
+                float4 tangentWS : TEXCOORD6;
             };
 
             Varyings Vert(Attributes input)
@@ -84,7 +93,8 @@ Shader "StickerGame/Piece"
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 output.positionOS = input.positionOS.xyz + float3(_WoodOffset, 0, 0);
                 output.normalOS = input.normalOS;
-                output.wood = input.surface.x;
+                output.surface = input.surface;
+                output.tangentWS = float4(TransformObjectToWorldDir(input.tangentOS.xyz), input.tangentOS.w * GetOddNegativeScale());
                 return output;
             }
 
@@ -145,14 +155,30 @@ Shader "StickerGame/Piece"
 
             half4 Frag(Varyings input) : SV_Target
             {
-                bool wood = input.wood > 0.5;
+                bool frame = input.surface.x > 1.5;
+                bool wood = !frame && input.surface.x > 0.5;
                 float3 normal = normalize(input.normalWS);
                 float3 view = GetWorldSpaceNormalizeViewDir(input.positionWS);
 
                 half3 albedo;
-                half smoothness = _Smoothness, metallic = 0;
+                half smoothness = _Smoothness, metallic = 0, occlusion = 1;
                 half3 emission = 0;
-                if (wood)
+                if (frame)
+                {
+                    albedo = SAMPLE_TEXTURE2D(_FrameColor, sampler_FrameColor, input.uv).rgb;
+                    half3 arm = SAMPLE_TEXTURE2D(_FrameArm, sampler_FrameColor, input.uv).rgb;
+                    occlusion = arm.r;
+                    smoothness = 1 - arm.g;
+                    metallic = arm.b;
+                    if (input.surface.y < 0.5)
+                    {
+                        half3 n = SAMPLE_TEXTURE2D(_FrameNormal, sampler_FrameColor, input.uv).rgb * 2 - 1;
+                        float3 tangent = normalize(input.tangentWS.xyz - normal * dot(input.tangentWS.xyz, normal));
+                        float3 bitangent = cross(normal, tangent) * input.tangentWS.w;
+                        normal = normalize(n.x * tangent + n.y * bitangent + n.z * normal);
+                    }
+                }
+                else if (wood)
                 {
                     albedo = Wood(input.positionOS, input.normalOS);
                     smoothness = 0.35;
@@ -180,12 +206,22 @@ Shader "StickerGame/Piece"
                 surface.albedo = albedo;
                 surface.metallic = metallic;
                 surface.smoothness = smoothness;
-                surface.occlusion = 1;
+                surface.occlusion = occlusion;
                 surface.alpha = 1;
                 surface.normalTS = half3(0, 0, 1);
                 surface.emission = emission;
 
                 half4 color = UniversalFragmentPBR(lighting, surface);
+                if (frame)
+                {
+                    // The room has no reflection probe (its light is all baked): the gilt reflects the light probes'
+                    // light from the direction it mirrors, rougher where it's rough.
+                    float3 mirrored = reflect(-view, normal);
+                    half3 env = lerp(SampleSH(normal), SampleSH(mirrored), smoothness);
+                    half3 specular = lerp(half3(0.04, 0.04, 0.04), albedo, metallic);
+                    half fresnel = pow(1 - saturate(dot(normal, view)), 5);
+                    color.rgb += env * lerp(specular, 1, fresnel * smoothness) * occlusion;
+                }
                 color.a = 1;
                 return color;
             }

@@ -239,14 +239,13 @@ namespace StickerGame.GameEditor
         }
 
         /// <summary>
-        /// The skirting, the crown, and the band's wooden frame (all one trim wood, like the door frame): the dado rail
-        /// under the band, its flat top the ledge the bottom row of pieces rests on; the top rail over it, the same
-        /// profile upside down; and a rail filling every corner from floor to ceiling, Room.PieceThickness square, where
-        /// the pictures on two walls meet. The wood's grain runs along each board.
+        /// The skirting and the corner rails (one trim wood, like the door frame), and the crown. A rail fills every
+        /// corner from floor to ceiling, Room.PieceThickness square, where the pictures on two walls meet. The wood's
+        /// grain runs along each board. (The band's frame is the pieces': FrameArt.)
         /// </summary>
         static void BuildMouldings(Look look, Room room)
         {
-            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom, T = room.BandTop;
+            float W = room.Width, D = room.Depth, H = Room.Height;
             const float P = Room.PieceThickness;
             float xw = -P, xe = W + P, zs = -P, zn = D + P;
             // Wall runs (start, end on the floor plane, normal into the room); the door frame breaks the lower ones.
@@ -260,20 +259,9 @@ namespace StickerGame.GameEditor
 
             var wood = new MeshBuilder(WoodTile, woodGrain: true);
             wood.Sweep(broken, new[] { (0f, 0f), (0.02f, 0f), (0.02f, 0.15f), (0.012f, 0.165f), (0.01f, Room.SkirtingHeight), (0f, Room.SkirtingHeight) });
-            // The rails are plain boards, like a skirting board turned toward the band: from their outer edge (h = 0)
-            // a thin lip, a straight taper out to the front, a short flat front, and a square edge along the band
-            // (h = RailHeight) exactly as deep as a piece, flush with the picture.
-            const float lip = 0.012f, front = 0.025f;
-            var rail = new[]
-            {
-                (0f, 0f), (lip, 0f), (Room.RailDepth, Room.RailHeight - front), (Room.RailDepth, Room.RailHeight), (0f, Room.RailHeight)
-            };
-            float rb = B - Room.RailHeight;
-            wood.Sweep(broken, rail.Select(p => (p.Item1, rb + p.Item2)).ToArray());
-            wood.Sweep(broken, rail.Select(p => (p.Item1, T + Room.RailHeight - p.Item2)).Reverse().ToArray());
             foreach ((float x, float z) in new[] { (xw, zs), (xw, D), (W, D), (W, zs) })
                 wood.Box(new Vector3(x, 0f, z), new Vector3(x + P, H, z + P));
-            look.Add("Skirting and rails", wood, look.Textured("Trim wood", "wood", 0.45f, TrimStain));
+            look.Add("Skirting and corner rails", wood, look.Textured("Trim wood", "wood", 0.45f, TrimStain));
 
             var crown = new MeshBuilder(1f);
             crown.Sweep(closed, new[] { (0f, H - 0.17f), (0.02f, H - 0.16f), (0.03f, H - 0.13f), (0.06f, H - 0.09f), (0.1f, H - 0.05f), (0.13f, H - 0.03f), (0.15f, H - 0.02f), (0.15f, H) }); // no top face: it would lie in the ceiling
@@ -451,6 +439,7 @@ namespace StickerGame.GameEditor
             foreach (float y in new[] { 0.1f, 0.8f, 1.6f, 2.6f, 3.5f })
                 positions.Add(new Vector3(x, y, z));
             probes.probePositions = positions.ToArray();
+
 
             RenderSettings.skybox = null;
             RenderSettings.ambientMode = AmbientMode.Flat;

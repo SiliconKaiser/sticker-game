@@ -199,11 +199,13 @@ Goal: prove the core loop and get real numbers for pacing.
   on the floor. The corners stay clear (no props in the way). Low afternoon sun through the windows and soft daylight fill, baked; a colour
   grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m, running around all four walls from the door
-  frame to the south-east corner, continuing around the corners; no piece crosses a corner. A **wooden frame** (one
-  oak trim wood, its grain along each board) holds the band, like a plain picture frame: the dado rail under it and a matching top rail over it,
-  plain boards with a square edge along the band, exactly as deep as a piece and flush with the picture (the bottom
-  row rests on the dado rail's), tapering back to the wall away from the band; and a 4 × 4 cm rail in every corner
-  from floor to ceiling, so the pictures on two walls meet flush at its edge. The band
+  frame to the south-east corner, continuing around the corners; no piece crosses a corner. A **gilt frame** runs
+  along the band's top and bottom edges (a slim reeded moulding with a twisted rope, ~10 cm wide, standing ~3 cm
+  proud of the picture, from Poly Haven's Ornate Mirror 01): the **pieces along those edges carry it**, each its own
+  stretch, so the frame builds up as they go in and is whole, without a seam, once they're all placed; edge pieces
+  stand out on the floor like a jigsaw's straight-edged pieces. At the room's corners the walls' frames meet in
+  mitres. Stickers can't go on the wall the frame takes. A 4 × 4 cm oak rail stands in every corner from floor to
+  ceiling, so the pictures on two walls meet flush at its edge. The band
   itself is freshly painted, lighter and smoother than the plaster around it. Misplaced pieces can still go on the
   free wall above and below the band.
 - About **400 pieces** in total, cut as above, ~5% anchors.
@@ -226,6 +228,10 @@ Goal: prove the core loop and get real numbers for pacing.
   (~1–2 pieces/min) 4 h is more like 300–600 pieces. Decide after the slice measures time per piece.
 - **Rotational look-alikes and skinny pieces:** the offline cutter doesn't check for them yet (the old in-game
   Voronoi cutter did).
+- **A misplaced edge piece's frame**: an edge piece carries its stretch of the gilt frame everywhere, so stuck on the
+  free wall (or turned) its frame reaches past its outline and can overlap stickers beside it; the rules only keep
+  the piece's own cells clear. Count the frame as part of the piece there, or let it be? The ghost (where a held
+  piece would go) doesn't show the frame either.
 - **Halves of one object** (the cutter cuts some distinctive objects in two, `notes/cutter.md`): should the scatter
   put the two halves far apart, so finding the second relies on remembering the first? The export doesn't pass the
   pairs to the game yet.
