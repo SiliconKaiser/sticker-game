@@ -31,17 +31,18 @@ namespace StickerGame.Game
         /// The held stack, in the hand's space (PlayerRig.Hand: at the eyes, turning with the body, not tilting with the
         /// view; metres, x right, y up, z ahead). Items are held at their true size, as seen by the held items' camera
         /// (its field of view fixed, PlayerRig.HeldFieldOfView, so the stack looks the same at any field of view). The selected one is on top, facing
-        /// the eyes and tipped back (top away), so its bottom edge shows, hung at StackCorner by its turned outline's box's left
-        /// edge and, whatever its turn, its centroid as far below as when it lies flattest (turning it moves it only sideways);
-        /// StackCorner is a share of the half view toward the right and up, when looking straight ahead, so the top
-        /// item fills the right third of the screen; a wide or tall one runs off the screen's right or bottom edge
+        /// the eyes and tipped back (top away), so its bottom edge shows, held at StackAnchor by its centroid's height
+        /// (every item's centre at the same height, whatever its size or turn) and its turned outline's box's left edge
+        /// (turning it moves it only sideways); StackAnchor is a share of the half view toward the right and up, when
+        /// looking straight ahead, so the top item fills the right third of the screen; a wide or tall one runs off the
+        /// screen's right or top and bottom edges
         /// (looking down shows the rest). The items below fan out behind it, each a step further right, lower and back,
         /// and turned a little more, so a slice of each one's picture shows. The whole stack swings down round the eyes by
         /// StackFollow of the view's pitch (up when looking up), so looking all the way down still shows about half the
         /// top item.
         /// </summary>
         const float HoldDistance = 0.7f;
-        static readonly Vector2 StackCorner = new Vector2(0.3f, 0.05f);
+        static readonly Vector2 StackAnchor = new Vector2(0.3f, -0.2f);
         const float StackTilt = 30f;
         /// <summary>From one item to the next one below it, in the top item's plane (x, y) and behind it (z, more than a piece's thickness).</summary>
         static readonly Vector3 FanStep = new Vector3(0.08f, -0.06f, 0.1f);
@@ -1089,7 +1090,7 @@ namespace StickerGame.Game
             Camera eye = _player.Camera;
             Transform handSpace = _player.Hand;
             float halfHeight = Mathf.Tan(PlayerRig.HeldFieldOfView * 0.5f * Mathf.Deg2Rad);
-            var corner = new Vector3(StackCorner.x * halfHeight * eye.aspect, StackCorner.y * halfHeight, 1f) * HoldDistance;
+            var corner = new Vector3(StackAnchor.x * halfHeight * eye.aspect, StackAnchor.y * halfHeight, 1f) * HoldDistance;
             Quaternion follow = Quaternion.Euler(StackFollow * _player.Pitch, 0f, 0f);
             corner = follow * corner;
             Quaternion facing = Quaternion.LookRotation(corner) * Quaternion.Euler(StackTilt, 0f, 0f);
@@ -1101,14 +1102,12 @@ namespace StickerGame.Game
                 view.Root.SetActive(true);
                 _views.Highlight(id, flashColor);
 
-                // Its turned outline's box's left edge at the corner; its centroid (the pivot it turns about) as far
-                // below it as when it lies flattest, whatever its turn, so turning it only moves it sideways.
+                // Its centroid (the pivot it turns about) level with the anchor and its turned outline's box's left
+                // edge at it, so every item's centre is at the same height and turning one only moves it sideways.
                 Quaternion pose = facing * Quaternion.Euler(0f, 0f, FanTurn * k);
                 Rect face = _views.TurnedFace(id, group.Rotation);
-                float top = Mathf.Min(_views.TurnedFace(id, 0).yMax, _views.TurnedFace(id, 1).yMax,
-                    _views.TurnedFace(id, 2).yMax, _views.TurnedFace(id, 3).yMax);
                 Vector3 hang = corner + facing * Vector3.Scale(FanStep, new Vector3(k, k, k));
-                Vector3 position = hang - pose * new Vector3(face.xMin, top, 0f);
+                Vector3 position = hang - pose * new Vector3(face.xMin, 0f, 0f);
                 if (k == 0 && _inspectBlend > 0f)
                 {
                     float t = Mathf.SmoothStep(0f, 1f, _inspectBlend);
