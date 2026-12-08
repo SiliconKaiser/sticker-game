@@ -123,13 +123,14 @@ namespace StickerGame.GameEditor
         // ---------- surfaces ----------
 
         /// <summary>
-        /// The walls (Room.PieceThickness outside the picture's box): plaster, but for the mural band, which is painted
-        /// (BandPaint) along each whole wall. The band's own strip of wall is left out of the plaster, so the two never
-        /// overlap.
+        /// The walls (Room.PieceThickness outside the picture's box): plaster, but for the mural band and its frame (the
+        /// edge pieces carry it: FrameArt), which are painted (BandPaint) along each whole wall. That strip of wall is
+        /// left out of the plaster, so the two never overlap.
         /// </summary>
         static void BuildSurfaces(Look look, Room room, WallSpec[] walls, float cell)
         {
-            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom, bandTop = room.BandTop;
+            float frame = FrameArt.Load().Width;
+            float W = room.Width, D = room.Depth, H = Room.Height, B = Room.MuralBottom - frame, bandTop = room.BandTop + frame;
             const float P = Room.PieceThickness;
             float xw = -P, xe = W + P, zs = -P, zn = D + P;
             float south = walls[0].Width * cell;

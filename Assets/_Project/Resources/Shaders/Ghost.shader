@@ -3,7 +3,8 @@
 // (by their render queues, Materials.Ghost):
 // - depth: only the ghost's depth (ZWrite On, no colour), so the colour step shows just its nearest surface, a clean
 //   see-through solid instead of its sides and back showing through its front;
-// - colour: that surface, the front with the mural tinted, the wood plain tint shaded by its facing;
+// - colour: that surface, the front with the mural tinted; the wood a plain wood colour and the frame its gilt
+//   (Piece.shader's _FrameColor, global), both tinted alike and shaded by their facing;
 // - x-ray (ZTest Greater): faintly, wherever something (a piece in the way) hides the ghost.
 Shader "StickerGame/Ghost"
 {
@@ -40,6 +41,10 @@ Shader "StickerGame/Ghost"
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
+            TEXTURE2D(_FrameColor);
+            SAMPLER(sampler_FrameColor);
+            // About the pieces' wood (Piece.shader), its rings averaged out: sRGB-ish, as the ghost is unlit.
+            static const half3 WoodColour = half3(0.72, 0.5, 0.3);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
@@ -84,9 +89,12 @@ Shader "StickerGame/Ghost"
                 half3 color;
                 if (input.wood > 0.5)
                 {
+                    half3 base = input.wood > 1.5
+                        ? SAMPLE_TEXTURE2D(_FrameColor, sampler_FrameColor, input.uv).rgb * 1.3
+                        : WoodColour;
                     // Facing the eye: brighter; edge-on: darker, so the slab's sides read.
                     half facing = abs(dot(normalize(input.normalWS), GetWorldSpaceNormalizeViewDir(input.positionWS)));
-                    color = _Tint.rgb * (0.55 + 0.45 * facing);
+                    color = lerp(base, _Tint.rgb, _TintStrength) * (0.55 + 0.45 * facing);
                 }
                 else
                     color = lerp(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb, _Tint.rgb, _TintStrength);
