@@ -6,9 +6,9 @@ was the working title and is still the project's, the code's and the build's nam
 license), except the build label. Input icons in hints and the controls list are Kenney's Input Prompts (CC0,
 `Resources/Prompts`, the "Double" 128 px set: keyboard and mouse, Xbox), drawn by `Prompts`. The itch.io cover is `promo/itch-cover.png`, made by
 `python3 tools/promo/cover.py`; the mouse cursor is `Resources/Cursors/cursor.bytes` (a PNG), made by
-`python3 tools/promo/cursor.py`. Web builds use the `Assets/WebGLTemplates/Fill` page: just the game, filling its frame, under a loading screen (title,
-progress bar, "Brushing off the dust...") until the game calls `LoadingDone` (`Plugins/WebGL/Loading.jslib`) after its
-first frame; its fonts are cut down by `tools/web/loading_fonts.sh`. There is no Unity splash screen.
+`python3 tools/promo/cursor.py`. Web builds use the `Assets/WebGLTemplates/Fill` page: just the game, filling its frame, under a loading screen (title and
+a thin progress bar) until the game calls `LoadingDone` (`Plugins/WebGL/Loading.jslib`) after its
+first frame; its title font is cut down by `tools/web/loading_fonts.sh`. There is no Unity splash screen.
 
 ## Project stage: greenfield, early development
 
@@ -58,7 +58,7 @@ Names in use:
   plus free wall above and below it; `Room.Areas` builds them from the room geometry), `GameConfig`, `Levels` (the mural room), `Pcg32`. Pieces are made of 20 mm mural cells; positions on a wall
   are whole millimetres ("wall mm", `Session.CenterMm` / `PosedCenter`). Tests: `StickerGame.Tests.EditMode`.
 - Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
-  everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (the pieces' 4 cm wooden slabs, from the outlines; `Piece.shader` draws their wood), `FrameArt` (the band's gilt frame, carried by the edge pieces; made by `tools/frame/strip.py` into `Resources/Frame`), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Ghost` (a see-through slab; also a snap's shared-border glow), `Reticle` (the crosshair), `Sfx` (sound effects, notes/audio.md),
+  everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (the pieces' 4 cm wooden slabs, from the outlines; `Piece.shader` draws their wood), `FrameArt` (the band's gilt frame, carried by the edge pieces; made by `tools/frame/strip.py` into `Resources/Frame`), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Ghost` (a see-through slab; also a snap's shared-border glow), `Reticle` (the crosshair), `IntroLook` (the title screen's blurred, desaturated room), `Sfx` (sound effects, notes/audio.md),
   `Mixer` (the audio mixer's volumes and the music), `PauseMenu` (IMGUI; Resume, Settings, Reset), `Settings` (the
   player's settings, PlayerPrefs), `Fonts` (the text font), `Prompts` (input icons in a line of text), `PlayerRig` (and `Controls`, the bindings and `Controls.Map`, their icons for the menu's list and the hints; held items are on `PlayerRig.HeldLayer`, drawn
 by an overlay camera over the room).

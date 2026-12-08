@@ -63,12 +63,18 @@ namespace StickerGame.Game
         /// <summary>The most a thrown item spins as it leaves the hand (rad/s).</summary>
         const float TossSpin = 1.2f;
         /// <summary>
-        /// The title screen: how long its animation lasts, when Play shows, and how far the view turns (from the left, a
-        /// little higher) to the start view.
+        /// The title screen: the view holds still, turns (from the left, a little higher) to the start view, holds again,
+        /// then Play shows. Times in seconds from the start; turn in degrees.
         /// </summary>
-        const float IntroLength = 6f;
-        const float PlayAppearsAt = 4.5f;
+        const float PanStart = 1f, PanLength = 9f;
+        const float PlayAppearsAt = PanStart + PanLength + 1f;
         const float IntroYaw = -30f, IntroPitch = -6f;
+        /// <summary>
+        /// Behind the title the room is a little blurred and desaturated (saturation points below the colour grade's);
+        /// both fade out linearly over IntroFadeOut seconds once play begins.
+        /// </summary>
+        const float IntroDesaturation = 35f, IntroBlurFrom = 0f, IntroBlurTo = 1.2f, IntroBlurRadius = 0.8f;
+        const float IntroFadeOut = 1f;
 
         enum TargetKind
         {
@@ -141,7 +147,10 @@ namespace StickerGame.Game
         /// <summary>Seconds into the intro; negative when it isn't showing.</summary>
         float _introTime = -1f;
         float _introYaw, _introPitch;
-        GUIStyle _introTitle, _introPlay;
+        GUIStyle _introTitle, _introPlay, _introArrow;
+        IntroLook _introLook;
+        /// <summary>How much of the intro look is left as play begins (1 → 0 over IntroFadeOut); 0 once gone.</summary>
+        float _introLookFade;
         float _handFlashUntil;
         bool _showDebug;
         float _fpsWindow, _fps, _worstFrameMs, _worstInWindow;
@@ -395,6 +404,7 @@ namespace StickerGame.Game
             _views.FreezeResting();
             TrackPointer();
             TrackInputDevice();
+            FadeIntroLook();
             if (_introTime >= 0f)
             {
                 UpdateIntro();
@@ -599,7 +609,7 @@ namespace StickerGame.Game
         /// <summary>
         /// The title screen before play: the room fades in from black while the view drifts slowly round to the start
         /// view, the title (in Italianno) fades in, then a Play button shows in the bottom-right corner and
-        /// everything stays until it's pressed. Any key, click or button before then skips straight to that.
+        /// everything stays until it's pressed. It can't be skipped. The room behind is softened (IntroLook) until then.
         /// </summary>
         void StartIntro()
         {
@@ -608,6 +618,8 @@ namespace StickerGame.Game
             _introPitch = _player.Pitch;
             Cursor.lockState = CursorLockMode.None;
             ShowPointer(false);
+            _introLook = new IntroLook(IntroDesaturation, IntroBlurFrom, IntroBlurTo, IntroBlurRadius);
+            _introLook.Set(1f);
             UpdateIntroView();
         }
 
@@ -621,15 +633,9 @@ namespace StickerGame.Game
                 return;
             ShowPointer(PlayShowing);
             Cursor.lockState = PlayShowing ? CursorLockMode.Confined : CursorLockMode.None;
-            bool pad = Gamepad.current != null && PadTouched(Gamepad.current);
-            bool anything = pad || Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame ||
-                            Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
             if (!PlayShowing)
-            {
-                if (_introTime > 0.3f && anything)
-                    _introTime = IntroLength; // straight to the finished title, Play showing
                 return;
-            }
+            bool pad = Gamepad.current != null && PadTouched(Gamepad.current);
             // The mouse presses Play in OnGUI (it needs the button's rect); keys and buttons press it here.
             if (_controls.Submit.WasPressedThisFrame() || _controls.Pause.WasPressedThisFrame() && pad)
                 BeginPlay(pad);
@@ -639,12 +645,25 @@ namespace StickerGame.Game
         {
             _introTime = -1f;
             _player.SetLook(_introYaw, _introPitch);
+            _introLookFade = 1f;
             Resume(pad);
+        }
+
+        void FadeIntroLook()
+        {
+            if (_introLookFade <= 0f)
+                return;
+            _introLookFade = Mathf.Max(0f, _introLookFade - Time.unscaledDeltaTime / IntroFadeOut);
+            _introLook.Set(_introLookFade);
+            if (_introLookFade > 0f)
+                return;
+            _introLook.Destroy();
+            _introLook = null;
         }
 
         void UpdateIntroView()
         {
-            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_introTime / IntroLength));
+            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((_introTime - PanStart) / PanLength));
             _player.SetLook(_introYaw + IntroYaw * (1f - t), _introPitch + IntroPitch * (1f - t));
         }
 
@@ -663,11 +682,12 @@ namespace StickerGame.Game
                     wordWrap = false, clipping = TextClipping.Overflow
                 };
                 _introTitle.normal.textColor = Color.white;
-                _introPlay = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(72f * scale) };
+                _introPlay = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(50f * scale) };
+                _introArrow = new GUIStyle(_introTitle) { font = Fonts.Regular, fontSize = Mathf.RoundToInt(36f * scale) };
             }
             // Black lifts over the first two seconds; then the room dims a little behind the title, and stays so.
             float black = 1f - IntroRamp(0.2f, 2.4f);
-            float veil = Mathf.Max(black, 0.3f * IntroRamp(PlayAppearsAt - 1f, IntroLength));
+            float veil = Mathf.Max(black, 0.3f * IntroRamp(PanStart + PanLength - 1.5f, PlayAppearsAt));
             GUI.color = new Color(0f, 0f, 0f, veil);
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
 
@@ -690,21 +710,24 @@ namespace StickerGame.Game
             float margin = 48f * scale;
             var playRect = new Rect(Screen.width - margin - 200f * scale, Screen.height - margin - 90f * scale, 200f * scale, 90f * scale);
             bool hover = !_scripted && playRect.Contains(Event.current.mousePosition);
-            // A soft shadow pooled in the corner so the word reads over any part of the room, a faint warm glow behind
-            // it that breathes slowly, and an underline that breathes with it (and stretches on hover).
-            float breath = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.2f);
+            // A soft shadow pooled in the corner so the word reads over any part of the room; the word itself stays
+            // still, between two small arrows that nudge outward and back together.
             Vector2 centre = playRect.center;
             GUI.color = new Color(0f, 0f, 0f, 0.8f * play);
             GUI.DrawTexture(Centred(centre, 640f * scale, 380f * scale), SoftSpot);
             GUI.DrawTexture(Centred(centre, 360f * scale, 200f * scale), SoftSpot);
-            GUI.color = new Color(1f, 0.78f, 0.42f, (hover ? 0.3f : 0.12f + 0.1f * breath) * play);
-            GUI.DrawTexture(Centred(centre, 280f * scale, 140f * scale), SoftSpot);
-            float bright = hover ? 1f : 0.88f + 0.12f * breath;
+            float bright = hover ? 1f : 0.9f;
             ShadowedIntro(playRect, "Play", _introPlay, new Color(bright, bright * 0.95f, bright * 0.86f, play), scale);
-            float underline = (hover ? 120f : 58f + 26f * breath) * scale;
-            GUI.color = new Color(1f, 0.85f, 0.55f, 0.8f * play);
-            GUI.DrawTexture(new Rect(playRect.center.x - underline / 2f, playRect.yMax - 14f * scale, underline, Mathf.Max(1f, 1.5f * scale)),
-                Texture2D.whiteTexture);
+            float nudge = 0.5f - 0.5f * Mathf.Cos(Time.unscaledTime * Mathf.PI); // 0 → 1 → 0 every 2 s, eased
+            float wordHalf = _introPlay.CalcSize(new GUIContent("Play")).x / 2f;
+            float offset = wordHalf + (12f + 5f * nudge) * scale;
+            var arrowColor = new Color(0.85f, 0.71f, 0.42f, play * (1f - 0.45f * nudge));
+            var arrowSize = new Vector2(30f * scale, playRect.height);
+            float arrowY = playRect.y - 2f * scale; // level with the script's x-height
+            ShadowedIntro(new Rect(centre.x - offset - arrowSize.x / 2f, arrowY, arrowSize.x, arrowSize.y), "\u2039", _introArrow,
+                arrowColor, scale);
+            ShadowedIntro(new Rect(centre.x + offset - arrowSize.x / 2f, arrowY, arrowSize.x, arrowSize.y), "\u203A", _introArrow,
+                arrowColor, scale);
             GUI.color = Color.white;
             if (PlayShowing && Event.current.type == EventType.MouseDown && Event.current.button == 0 && hover)
             {
@@ -1176,10 +1199,7 @@ namespace StickerGame.Game
         {
             EnsureStyles();
             if (!_ready)
-            {
-                GUI.Label(new Rect(0, 0, Screen.width, Screen.height), "Brushing off the dust...", _big);
                 return;
-            }
 
             float scale = Mathf.Max(1f, Screen.height / 720f);
             if (_introTime >= 0f)
