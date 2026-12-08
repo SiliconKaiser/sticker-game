@@ -66,7 +66,7 @@ namespace StickerGame.Game
         /// The title screen: the view holds still, turns (from the left, a little higher) to the start view, holds again,
         /// then Play shows. Times in seconds from the start; turn in degrees.
         /// </summary>
-        const float PanStart = 1f, PanLength = 9f;
+        const float PanStart = 1f, PanLength = 6.3f;
         const float PlayAppearsAt = PanStart + PanLength + 1f;
         const float IntroYaw = -30f, IntroPitch = -6f;
         /// <summary>
@@ -608,7 +608,7 @@ namespace StickerGame.Game
 
         /// <summary>
         /// The title screen before play: the room fades in from black while the view drifts slowly round to the start
-        /// view, the title (in Italianno) fades in, then a Play button shows in the bottom-right corner and
+        /// view, the title (in Italianno) fades in, then a Play button shows below it and
         /// everything stays until it's pressed. It can't be skipped. The room behind is softened (IntroLook) until then.
         /// </summary>
         void StartIntro()
@@ -685,20 +685,21 @@ namespace StickerGame.Game
                 _introPlay = new GUIStyle(_introTitle) { fontSize = Mathf.RoundToInt(50f * scale) };
                 _introArrow = new GUIStyle(_introTitle) { font = Fonts.Regular, fontSize = Mathf.RoundToInt(36f * scale) };
             }
-            // Black lifts over the first two seconds; then the room dims a little behind the title, and stays so.
-            float black = 1f - IntroRamp(0.2f, 2.4f);
+            // Black lifts over the first four and a half seconds; then the room dims a little behind the title, and stays so.
+            float black = 1f - IntroRamp(0.2f, 4.6f);
             float veil = Mathf.Max(black, 0.3f * IntroRamp(PanStart + PanLength - 1.5f, PlayAppearsAt));
             GUI.color = new Color(0f, 0f, 0f, veil);
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
 
-            float title = IntroRamp(1.0f, 2.8f);
-            float line = IntroRamp(2.0f, 3.6f);
+            float title = IntroRamp(2.5f, 4.3f);
+            float line = IntroRamp(3.5f, 5.1f);
             float middle = Screen.height * 0.42f;
             var titleRect = new Rect(0, middle - 80f * scale, Screen.width, 140f * scale);
             ShadowedIntro(titleRect, Title, _introTitle, new Color(1f, 0.97f, 0.9f, title), scale);
             float lineWidth = 240f * scale * line;
             GUI.color = new Color(1f, 0.85f, 0.55f, 0.8f * line);
-            GUI.DrawTexture(new Rect((Screen.width - lineWidth) / 2f, middle + 52f * scale, lineWidth, Mathf.Max(1f, 1.5f * scale)),
+            float titleBottom = middle + 52f * scale; // the gilt line under the title
+            GUI.DrawTexture(new Rect((Screen.width - lineWidth) / 2f, titleBottom, lineWidth, Mathf.Max(1f, 1.5f * scale)),
                 Texture2D.whiteTexture);
 
             float play = IntroRamp(PlayAppearsAt, PlayAppearsAt + 1f);
@@ -707,15 +708,11 @@ namespace StickerGame.Game
                 GUI.color = Color.white;
                 return;
             }
-            float margin = 48f * scale;
-            var playRect = new Rect(Screen.width - margin - 200f * scale, Screen.height - margin - 90f * scale, 200f * scale, 90f * scale);
+            // Centred, halfway between the title's line and the bottom of the screen.
+            var playRect = Centred(new Vector2(Screen.width / 2f, (titleBottom + Screen.height) / 2f), 200f * scale, 90f * scale);
             bool hover = !_scripted && playRect.Contains(Event.current.mousePosition);
-            // A soft shadow pooled in the corner so the word reads over any part of the room; the word itself stays
-            // still, between two small arrows that nudge outward and back together.
+            // The word stays still, between two small arrows that nudge outward and back together.
             Vector2 centre = playRect.center;
-            GUI.color = new Color(0f, 0f, 0f, 0.8f * play);
-            GUI.DrawTexture(Centred(centre, 640f * scale, 380f * scale), SoftSpot);
-            GUI.DrawTexture(Centred(centre, 360f * scale, 200f * scale), SoftSpot);
             float bright = hover ? 1f : 0.9f;
             ShadowedIntro(playRect, "Play", _introPlay, new Color(bright, bright * 0.95f, bright * 0.86f, play), scale);
             float nudge = 0.5f - 0.5f * Mathf.Cos(Time.unscaledTime * Mathf.PI); // 0 → 1 → 0 every 2 s, eased
@@ -738,31 +735,6 @@ namespace StickerGame.Game
 
         static Rect Centred(Vector2 centre, float width, float height) =>
             new Rect(centre.x - width / 2f, centre.y - height / 2f, width, height);
-
-        Texture2D _softSpot;
-
-        /// <summary>A round spot, solid in the middle and fading smoothly to nothing at the edge (tinted with GUI.color).</summary>
-        Texture2D SoftSpot
-        {
-            get
-            {
-                if (_softSpot != null)
-                    return _softSpot;
-                const int size = 128;
-                _softSpot = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-                var pixels = new Color32[size * size];
-                for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
-                    float t = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
-                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(255f * t * t * (3f - 2f * t)));
-                }
-                _softSpot.SetPixels32(pixels);
-                _softSpot.Apply();
-                return _softSpot;
-            }
-        }
 
         static void ShadowedIntro(Rect rect, string text, GUIStyle style, Color color, float scale)
         {
