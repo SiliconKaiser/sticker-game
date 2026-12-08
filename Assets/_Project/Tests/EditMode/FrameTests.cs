@@ -31,6 +31,9 @@ namespace StickerGame.Tests
                     Assert.That(runs[runs.Count - 1].X1, Is.EqualTo(wall.Width).Within(1e-4f), edge);
                     for (int i = 1; i < runs.Count; i++)
                         Assert.That(runs[i].X0, Is.EqualTo(runs[i - 1].X1).Within(1e-4f), $"{edge}: a gap or overlap at {runs[i].X0}");
+                    // The cutter (semantic.py --min-edge-cm 10) leaves no stub of frame: 4 cells (8 cm) at least.
+                    foreach (FrameArt.Run run in runs)
+                        Assert.That(run.X1 - run.X0, Is.GreaterThanOrEqualTo(4f), $"{edge}: a {run.X1 - run.X0:F1}-cell run of frame at {run.X0:F1}");
                     for (int i = 0; i < runs.Count; i++)
                     {
                         Assert.That(runs[i].MitreStart, Is.EqualTo(i == 0), edge);

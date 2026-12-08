@@ -385,6 +385,64 @@ def cell_mismatches(labels: np.ndarray, walls: list[int], ppc: int) -> list[np.n
     return spots
 
 
+def short_edge_runs(labels: np.ndarray, walls: list[int], min_px: float) -> list[tuple[int, int, int, int]]:
+    """Where a piece touches the band's top or bottom edge for less than min_px: (row, x0, x1, piece). The game hangs a
+    run of frame on each piece along the edge (FrameArt), so a short contact makes a stub of frame."""
+    found = []
+    bounds = [0] + list(walls) + [labels.shape[1]]
+    for row in (0, labels.shape[0] - 1):
+        line = labels[row]
+        for a, b in zip(bounds[:-1], bounds[1:]):  # a run never continues round a corner
+            start = a
+            for x in range(a + 1, b + 1):
+                if x == b or line[x] != line[start]:
+                    if x - start < min_px:
+                        found.append((row, start, x, int(line[start])))
+                    start = x
+    return found
+
+
+def widen_edge_contacts(labels: np.ndarray, walls: list[int], min_px: float, rounds: int = 8) -> np.ndarray:
+    """Every piece touches the band's top and bottom edges either not at all or along at least min_px. Where it touches
+    for less, the part of it that reaches the edge goes to its neighbours along the edge: a thin neck or tongue running
+    to the edge (narrower than min_px), or else a rounded bite out of the piece, bigger each round, until it no longer
+    touches (or touches enough)."""
+    labels = labels.copy()
+    side = np.searchsorted(np.array(walls), np.arange(labels.shape[1]), side="right")
+    for r in range(rounds):
+        runs = short_edge_runs(labels, walls, min_px)
+        if not runs:
+            return labels
+        log(f"  edges: {len(runs)} short contacts with the band's edge, cutting them back (round {r + 1})")
+        reach = int(min_px * (0.6 + 0.3 * r))
+        neck = max(1, int(min_px / 4))
+        for row, x0, x1, piece in runs:
+            if labels[row, x0] != piece:
+                continue  # changed by an earlier fix this round
+            y0, y1 = (0, min(labels.shape[0], reach + 2 * neck + 3)) if row == 0 else \
+                (max(0, labels.shape[0] - reach - 2 * neck - 3), labels.shape[0])
+            c0, c1 = max(0, x0 - reach - 2 * neck - 3), min(labels.shape[1], x1 + reach + 2 * neck + 3)
+            crop = labels[y0:y1, c0:c1]
+            own = crop == piece
+            # Its thin parts (narrower than min_px / 2), and everything of it within `reach` of the contact.
+            body = ndimage.binary_dilation(ndimage.binary_opening(own, structure=disk(neck)), structure=disk(neck)) & own
+            contact = np.zeros_like(own)
+            contact[row - y0, x0 - c0:x1 - c0] = True
+            near = ndimage.distance_transform_edt(~contact) <= reach
+            parts, _ = ndimage.label(own & (near | ~body))
+            touching = np.unique(parts[contact & own])
+            region = np.isin(parts, touching[touching > 0])
+            if region.sum() == own.sum() and own.sum() == (labels == piece).sum():
+                continue  # the whole piece: leave it to merge_small
+            # Each pixel to the nearest other piece on the same wall.
+            others = (crop != piece) & (side[c0:c1][None, :] == side[x0])
+            if not others.any():
+                continue
+            _, (iy, ix) = ndimage.distance_transform_edt(~others, return_indices=True)
+            crop[region] = crop[iy[region], ix[region]]
+    raise SystemExit("pieces still touch the band's edge too briefly after cutting them back")
+
+
 def fit_cells(labels: np.ndarray, walls: list[int], ppc: int, rounds: int = 12) -> np.ndarray:
     """Smooths the art where the cell grid can't follow it (a sliver about a cell wide between other pieces), a bit
     more each round, until export.py's check passes."""
@@ -440,6 +498,9 @@ def main() -> None:
     parser.add_argument("--min-width-cm", type=float, default=2.5, help="parts narrower than this go to a neighbour (over a 2 cm cell)")
     parser.add_argument("--min-contact-cm", type=float, default=6.0,
                         help="touching pieces share at least this much border (above the 2 cm cells, for export.py)")
+    parser.add_argument("--min-edge-cm", type=float, default=10.0,
+                        help="a piece touches the band's top or bottom edge for at least this long, or not at all "
+                             "(it carries that stretch of the frame)")
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--work-scale", type=float, default=0.5)
     parser.add_argument("--walls", type=str, default="")
@@ -643,12 +704,24 @@ def main() -> None:
     # What the game needs (as regions.py): no piece inside another, and pieces that touch share at least
     # --min-contact-cm of border. Kinds follow the pixels.
     kind_map = kinds[labels_full]
-    labels_full, _ = merge_enclosed(labels_full)
-    labels_full = lengthen_short_contacts(labels_full, walls_full, args.min_contact_cm / cm_per_px)
-    labels_full, enclosed = merge_enclosed(labels_full)
-    if enclosed:
-        raise SystemExit(f"lengthening short contacts left {enclosed} pieces inside another")
-    labels_full = compact(fit_cells(labels_full, walls_full, round(2 / cm_per_px)))
+    # Lengthening contacts and fitting the cells move borders a little, which can make a new short contact with the
+    # band's edge: round again until none is left.
+    min_edge = args.min_edge_cm / cm_per_px
+    for attempt in range(4):
+        labels_full, _ = merge_enclosed(labels_full)
+        labels_full = widen_edge_contacts(labels_full, walls_full, min_edge)
+        labels_full, _ = merge_enclosed(labels_full)
+        labels_full = lengthen_short_contacts(labels_full, walls_full, args.min_contact_cm / cm_per_px)
+        labels_full, enclosed = merge_enclosed(labels_full)
+        if enclosed:
+            raise SystemExit(f"lengthening short contacts left {enclosed} pieces inside another")
+        labels_full = compact(fit_cells(labels_full, walls_full, round(2 / cm_per_px)))
+        left = short_edge_runs(labels_full, walls_full, min_edge * 0.8)
+        if not left:
+            break
+        log(f"  edges: {len(left)} short contacts again after fitting the cells")
+    else:
+        raise SystemExit(f"{len(left)} pieces still touch the band's edge too briefly: {left}")
     count = labels_full.max() + 1
     kinds = np.array([np.bincount(kind_map.ravel()[labels_full.ravel() == p], minlength=4).argmax()
                       for p in range(count)], np.int8)

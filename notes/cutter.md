@@ -51,7 +51,11 @@ cut-out object, holes, most of their edge borrowed from silhouettes) are checked
    golden cut.
 8. **Cleanup and the game's rules:** smoothing; parts narrower than 2.5 cm (more than a 2 cm cell) and detached bits
    go to a neighbour; tiny pieces merge; no piece inside another; touching pieces share at least 6 cm of border
-   (`regions.py`'s fix; more than its 4 cm so the contact survives rounding to cells).
+   (`regions.py`'s fix; more than its 4 cm so the contact survives rounding to cells). A piece touches the band's
+   top or bottom edge for at least 10 cm (`--min-edge-cm`) or not at all, since it carries that stretch of the
+   band's frame in the game: where it touches for less, the part of it reaching the edge (a thin neck, or else a
+   rounded bite, bigger each round) goes to its neighbours along the edge. These steps repeat after step 9 if fitting
+   the cells made a short contact again.
 9. **Fit the cells:** it runs `export.py`'s cell grid itself, and where the cells can't follow the art (a sliver about a
    cell wide squeezed between other pieces, so two pieces touch in the pixels but not in the cells, or the other way
    round) it smooths the cut there (a majority filter, a little wider each round) until `export.py` will accept it.
