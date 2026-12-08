@@ -54,7 +54,9 @@ namespace StickerGame.Game
         /// <summary>After Resume, a click (or A) is ignored this long, and until it's let go: it was the click on Resume.</summary>
         const float ResumeClickGrace = 0.25f;
         /// <summary>A dropped item starts this far out along the view (closer if something's right in front).</summary>
-        const float DropDistance = 0.4f;
+        const float DropDistance = 0.5f;
+        /// <summary>The most a thrown item spins as it leaves the hand (rad/s).</summary>
+        const float TossSpin = 1.2f;
         /// <summary>
         /// The title screen: how long its animation lasts, when Play shows, and how far the view turns (from the left, a
         /// little higher) to the start view.
@@ -994,7 +996,9 @@ namespace StickerGame.Game
                     QueryTriggerInteraction.Ignore))
                 distance = Mathf.Clamp(hit.distance - 0.15f, 0.12f, DropDistance);
             Quaternion facing = eye.rotation * Quaternion.Euler(0f, 0f, 90f * _session.GetGroup(group).Rotation);
-            _views.Toss(group, eye.position + eye.forward * distance, facing, eye.forward * 2.4f + Vector3.up * 1.2f + _player.Velocity);
+            // A slight random spin (up to TossSpin rad/s about any axis), so no two throws fly quite alike.
+            _views.Toss(group, eye.position + eye.forward * distance, facing, eye.forward * 2.4f + Vector3.up * 1.2f + _player.Velocity,
+                UnityEngine.Random.insideUnitSphere * TossSpin);
             _sfx.Play("toss", 0.7f);
         }
 
@@ -1760,12 +1764,12 @@ namespace StickerGame.Game
                 Hold(game, loose[0], rotation: 0);
                 int standing = session.Release();
                 game._views.Toss(standing, new Vector3(left + 0.25f, 0.22f, front - 0.1f),
-                    Quaternion.Euler(20f, 0f, 0f), new Vector3(0f, 0f, 0.3f));
+                    Quaternion.Euler(20f, 0f, 0f), new Vector3(0f, 0f, 0.3f), Vector3.zero);
                 // Dropped from just under the table top: it lands under the table (on the stretcher, or by it).
                 Hold(game, loose[1], rotation: 0);
                 int sliding = session.Release();
                 game._views.Toss(sliding, new Vector3(c.x + 0.2f, 0.5f, c.z - 0.05f), Quaternion.Euler(70f, 0f, 0f),
-                    Vector3.zero);
+                    Vector3.zero, Vector3.zero);
                 game._player.SetPose(new Vector3(left + 0.6f, 0f, front - 1.6f), 0f, 0f);
                 game._player.LookAt(new Vector3(left + 0.5f, 0.2f, c.z));
                 for (int i = 0; i < 90; i++)

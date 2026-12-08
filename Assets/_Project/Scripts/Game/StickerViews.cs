@@ -469,8 +469,8 @@ namespace StickerGame.Game
         public static Quaternion FlatRotation(float yaw, int rotation) =>
             Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(90f, 0f, 0f) * Quaternion.Euler(0f, 0f, 90f * rotation);
 
-        /// <summary>Throws a group from a pose in the room with a velocity (no spin: it lands however the throw takes it).</summary>
-        public void Toss(int groupId, Vector3 position, Quaternion rotation, Vector3 velocity)
+        /// <summary>Throws a group from a pose in the room with a velocity and a spin (world space, rad/s).</summary>
+        public void Toss(int groupId, Vector3 position, Quaternion rotation, Vector3 velocity, Vector3 spin)
         {
             GroupView view = Get(groupId);
             view.Root.SetActive(true);
@@ -482,7 +482,7 @@ namespace StickerGame.Game
             view.Transform.localScale = Vector3.one;
             SetHeld(view, false);
             SetLoosePhysics(view);
-            view.MakeDynamic(velocity, Vector3.zero);
+            view.MakeDynamic(velocity, spin);
             ListenForLanding(view.Root);
         }
 
