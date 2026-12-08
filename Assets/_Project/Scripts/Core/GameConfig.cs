@@ -17,6 +17,12 @@ namespace StickerGame.Core
         /// </summary>
         public int AnchorSpreadSlackPercent = 10;
 
+        /// <summary>
+        /// The band's frame: the pieces along its top and bottom edges each carry the stretch of it along their own
+        /// edge, this wide outside the band. Its wall counts as theirs for overlaps, wherever they're stuck.
+        /// </summary>
+        public int FrameMm = 67;
+
         // --- Placing ---
         /// <summary>The snap hint needs the aim within this percentage of the held item's piece width.</summary>
         public int SnapTolerancePercentOfWidth = 50;

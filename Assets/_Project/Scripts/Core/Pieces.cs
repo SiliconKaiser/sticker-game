@@ -12,6 +12,11 @@ namespace StickerGame.Core
         /// <summary>The level section it belongs to.</summary>
         public readonly int Section;
         public readonly Int2[] Cells;
+        /// <summary>
+        /// The cells its stretch of the band's frame covers (GameConfig.FrameMm), in the same coordinates: the rows
+        /// just above the band over its top-row cells, just below it under its bottom-row cells. Empty off the edges.
+        /// </summary>
+        public readonly Int2[] FrameCells;
         public readonly Int2 Centroid;
         public readonly Int2 Min;
         public readonly Int2 Max;
@@ -20,8 +25,9 @@ namespace StickerGame.Core
         /// <summary>Ids of the pieces that share a cell edge with this one in the finished mural.</summary>
         public readonly int[] Neighbors;
 
-        public Piece(int id, int homeWall, int indexInWall, int section, Int2[] cells, bool isEdge, int[] neighbors)
+        public Piece(int id, int homeWall, int indexInWall, int section, Int2[] cells, Int2[] frameCells, bool isEdge, int[] neighbors)
         {
+            FrameCells = frameCells;
             Id = id;
             HomeWall = homeWall;
             IndexInWall = indexInWall;

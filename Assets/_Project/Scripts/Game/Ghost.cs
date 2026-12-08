@@ -24,7 +24,6 @@ namespace StickerGame.Game
         static readonly Color Free = new Color(1f, 1f, 1f, 0.5f);
         static readonly Color Snap = new Color(0.35f, 1f, 0.5f, 0.7f);
         static readonly Color Blocked = new Color(1f, 0.2f, 0.15f, 0.55f);
-        static readonly Color Clears = new Color(1f, 0.68f, 0.2f, 0.7f);
         static readonly Color GlowColor = new Color(0.55f, 1f, 0.6f);
 
         readonly MuralArt[] _murals;
@@ -76,18 +75,15 @@ namespace StickerGame.Game
             float scale = 1f;
             switch (preview.Kind)
             {
+                // A snap that knocks misplaced stickers off still goes in: the same green (they pulse amber).
                 case PlacementKind.Correct:
                 case PlacementKind.Join:
+                case PlacementKind.Blocked when preview.Clearable:
                     tint = Snap;
                     tint.a = 0.3f + 0.5f * Blink.Wave;
                     strength = 0.3f;
                     // A little pop when the snap is first found.
                     scale = 1f + 0.06f * Mathf.Exp(-age * 10f) * Mathf.Sin(age * 30f);
-                    break;
-                case PlacementKind.Blocked when preview.Clearable:
-                    tint = Clears;
-                    tint.a = 0.3f + 0.5f * Blink.Wave;
-                    strength = 0.3f;
                     break;
                 case PlacementKind.Misplaced:
                     tint = Free;

@@ -147,7 +147,7 @@ namespace StickerGame.Core
             {
                 _cover[w] = new List<StuckCell>[areas[w].CellCount];
                 firstPiece[w] = pieces.Count;
-                pieces.AddRange(BuildPieces(level, w, pieces.Count));
+                pieces.AddRange(BuildPieces(level, w, pieces.Count, (config.FrameMm + config.CellMm - 1) / config.CellMm));
             }
             _pieces = pieces.ToArray();
             foreach (Piece piece in _pieces)
@@ -194,7 +194,8 @@ namespace StickerGame.Core
             return new Session(config, level, areas, new Pcg32(levelSeed, 1), new Pcg32(scatterSeed, 2), surfaceWeights);
         }
 
-        static IEnumerable<Piece> BuildPieces(Level level, int wallIndex, int firstId)
+        /// <param name="frameRows">How many rows of wall the band's frame covers above and below it.</param>
+        static IEnumerable<Piece> BuildPieces(Level level, int wallIndex, int firstId, int frameRows)
         {
             WallSpec wall = level.Walls[wallIndex];
             var cells = new List<Int2>[wall.PieceCount];
@@ -227,7 +228,16 @@ namespace StickerGame.Core
                 var ids = new int[neighbors[p].Count];
                 neighbors[p].CopyTo(ids);
                 int section = level.SectionAt(level.StripStart(wallIndex) + Int2.Centroid(cells[p]).X);
-                yield return new Piece(firstId + p, wallIndex, p, section, cells[p].ToArray(), edge[p], ids);
+                var frame = new List<Int2>();
+                foreach (Int2 c in cells[p])
+                    for (int r = 1; r <= frameRows; r++)
+                    {
+                        if (c.Y == wall.Height - 1)
+                            frame.Add(new Int2(c.X, c.Y + r));
+                        if (c.Y == 0)
+                            frame.Add(new Int2(c.X, c.Y - r));
+                    }
+                yield return new Piece(firstId + p, wallIndex, p, section, cells[p].ToArray(), frame.ToArray(), edge[p], ids);
             }
         }
 
@@ -579,13 +589,14 @@ namespace StickerGame.Core
 
             Group held = GetGroup(_hand[SelectedSlot]);
             int rotation = held.Rotation;
-            aim = KeepInsideArea(held, wall, rotation, aim);
             long tolerance = SnapToleranceMm(held);
             long toleranceSquared = tolerance * tolerance;
             Int2 centroid = held.Centroid;
 
-            // Its own spot, next to the finished part of the mural.
-            if (wall == held.HomeWall && rotation == 0 && aim.DistanceSquared(CenterMm(centroid)) <= toleranceSquared &&
+            // Its own spot, next to the finished part of the mural (aimed as is: its frame may reach past the area).
+            bool ownSpot = aim.DistanceSquared(CenterMm(centroid)) <= toleranceSquared;
+            aim = KeepInsideArea(held, wall, rotation, aim);
+            if (wall == held.HomeWall && rotation == 0 && (ownSpot || aim.DistanceSquared(CenterMm(centroid)) <= toleranceSquared) &&
                 TouchesCorrect(held))
             {
                 return Fits(held, wall, 0, Int2.Zero) == Fit.Ok
@@ -641,6 +652,22 @@ namespace StickerGame.Core
         }
 
         /// <summary>
+        /// Every cell a group's pieces cover when stuck: their own cells, and their frame's cells (Piece.FrameCells), which
+        /// it tells apart.
+        /// </summary>
+        IEnumerable<(int PieceId, Int2 Cell, bool Frame)> Footprint(Group group)
+        {
+            foreach (int pieceId in group.Pieces)
+            {
+                Piece piece = _pieces[pieceId];
+                foreach (Int2 cell in piece.Cells)
+                    yield return (pieceId, cell, false);
+                foreach (Int2 cell in piece.FrameCells)
+                    yield return (pieceId, cell, true);
+            }
+        }
+
+        /// <summary>
         /// Moves an aim (where the group's centroid goes) so the group, posed there, lies within the wall area's outer
         /// rectangle: a bounding-box shift, by at most how far it pokes out on each axis.
         /// </summary>
@@ -650,8 +677,7 @@ namespace StickerGame.Core
             int cellMm = _config.CellMm, half = cellMm / 2;
             Int2 offset = aim - Int2.Rotate(CenterMm(group.Centroid), rotation);
             int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
-            foreach (int pieceId in group.Pieces)
-            foreach (Int2 cell in _pieces[pieceId].Cells)
+            foreach ((int _, Int2 cell, bool _) in Footprint(group))
             {
                 Int2 c = PosedCenter(cell, rotation, offset);
                 minX = Math.Min(minX, c.X - half);
@@ -789,14 +815,15 @@ namespace StickerGame.Core
         void SetCover(Group group, int wall, int rotation, Int2 offset, bool stuck)
         {
             WallArea area = _areas[wall];
-            foreach (int pieceId in group.Pieces)
-            foreach (Int2 cell in _pieces[pieceId].Cells)
+            foreach ((int pieceId, Int2 cell, bool frame) in Footprint(group))
             {
                 Int2 center = PosedCenter(cell, rotation, offset);
                 CoveredCells(center, out int x0, out int y0, out int x1, out int y1);
                 for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
+                    if (frame && !area.InBounds(x, y))
+                        continue; // a correct piece's frame past the wall area (Fits): nothing else can go there
                     int i = area.Index(x, y);
                     if (stuck)
                     {
@@ -831,23 +858,26 @@ namespace StickerGame.Core
         }
 
         /// <summary>
-        /// Whether a group fits at a pose: every cell on open wall (the mural, or free wall above or below it; no
-        /// edge, window or furniture under any part of it) and no cell overlapping a stuck cell (but those of the
-        /// <paramref name="ignored"/> groups). Squares that only touch don't overlap.
+        /// Whether a group fits at a pose: every cell of its footprint (its frame's too) on open wall (the mural, or free
+        /// wall above or below it; no edge, window or furniture under any part of it) and none overlapping a stuck cell
+        /// (but those of the <paramref name="ignored"/> groups). Squares that only touch don't overlap. In its own spot
+        /// its frame needn't be on open wall: the room is built round it there.
         /// </summary>
         Fit Fits(Group group, int wall, int rotation, Int2 offset, int[] ignored = null)
         {
             WallArea area = _areas[wall];
             int cellMm = _config.CellMm;
-            foreach (int pieceId in group.Pieces)
-            foreach (Int2 cell in _pieces[pieceId].Cells)
+            bool home = wall == group.HomeWall && rotation == 0 && offset == Int2.Zero;
+            foreach ((int _, Int2 cell, bool frame) in Footprint(group))
             {
                 Int2 center = PosedCenter(cell, rotation, offset);
                 CoveredCells(center, out int x0, out int y0, out int x1, out int y1);
                 for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
-                    if (!area.IsOpen(x, y))
+                    if (frame && home && !area.InBounds(x, y))
+                        continue;
+                    if (!area.IsOpen(x, y) && !(frame && home))
                         return Fit.OffArea;
                     List<StuckCell> cover = _cover[wall][area.Index(x, y)];
                     if (cover == null)
@@ -867,8 +897,7 @@ namespace StickerGame.Core
             WallArea area = _areas[wall];
             int cellMm = _config.CellMm;
             var found = new SortedSet<int>();
-            foreach (int pieceId in group.Pieces)
-            foreach (Int2 cell in _pieces[pieceId].Cells)
+            foreach ((int _, Int2 cell, bool _) in Footprint(group))
             {
                 Int2 center = PosedCenter(cell, rotation, offset);
                 CoveredCells(center, out int x0, out int y0, out int x1, out int y1);

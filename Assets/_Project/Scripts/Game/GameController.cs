@@ -31,8 +31,9 @@ namespace StickerGame.Game
         /// The held stack, in the hand's space (PlayerRig.Hand: at the eyes, turning with the body, not tilting with the
         /// view; metres, x right, y up, z ahead). Items are held at their true size, as seen by the held items' camera
         /// (its field of view fixed, PlayerRig.HeldFieldOfView, so the stack looks the same at any field of view). The selected one is on top, facing
-        /// the eyes and tipped back (top away), so its bottom edge shows, hung by its top-left corner (of its turned outline's box) at
-        /// StackCorner, a share of the half view toward the right and up, when looking straight ahead, so the top
+        /// the eyes and tipped back (top away), so its bottom edge shows, hung at StackCorner by its turned outline's box's left
+        /// edge and, whatever its turn, its centroid as far below as when it lies flattest (turning it moves it only sideways);
+        /// StackCorner is a share of the half view toward the right and up, when looking straight ahead, so the top
         /// item fills the right third of the screen; a wide or tall one runs off the screen's right or bottom edge
         /// (looking down shows the rest). The items below fan out behind it, each a step further right, lower and back,
         /// and turned a little more, so a slice of each one's picture shows. The whole stack swings down round the eyes by
@@ -468,8 +469,8 @@ namespace StickerGame.Game
         /// </summary>
         void HighlightSnap(PlacementPreview preview)
         {
-            // A slow, gentle pulse (strength 0.12-0.26), noticeable without strobing.
-            float alpha = 0.12f + 0.14f * Blink.Wave;
+            // A slow pulse (strength 0.12-0.42), noticeable without strobing.
+            float alpha = 0.12f + 0.3f * Blink.Wave;
             var colors = new Dictionary<int, Color>();
             if (preview.HasPose)
                 foreach (int groupId in preview.Blockers)
@@ -1100,11 +1101,14 @@ namespace StickerGame.Game
                 view.Root.SetActive(true);
                 _views.Highlight(id, flashColor);
 
-                // Hung by the top-left corner of its turned outline's box.
+                // Its turned outline's box's left edge at the corner; its centroid (the pivot it turns about) as far
+                // below it as when it lies flattest, whatever its turn, so turning it only moves it sideways.
                 Quaternion pose = facing * Quaternion.Euler(0f, 0f, FanTurn * k);
                 Rect face = _views.TurnedFace(id, group.Rotation);
+                float top = Mathf.Min(_views.TurnedFace(id, 0).yMax, _views.TurnedFace(id, 1).yMax,
+                    _views.TurnedFace(id, 2).yMax, _views.TurnedFace(id, 3).yMax);
                 Vector3 hang = corner + facing * Vector3.Scale(FanStep, new Vector3(k, k, k));
-                Vector3 position = hang - pose * new Vector3(face.xMin, face.yMax, 0f);
+                Vector3 position = hang - pose * new Vector3(face.xMin, top, 0f);
                 if (k == 0 && _inspectBlend > 0f)
                 {
                     float t = Mathf.SmoothStep(0f, 1f, _inspectBlend);
@@ -1362,6 +1366,16 @@ namespace StickerGame.Game
                         game._session.SelectSlot(1);
                         game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
                         break;
+                    case "hand-long": // the most stretched loose piece alone in the hand, lying, then (-turned) upright
+                    case "hand-long-turned":
+                    {
+                        Session session = game._session;
+                        Piece longest = session.Pieces.Where(p => session.GroupOfPiece(p.Id).State == GroupState.Loose)
+                            .OrderByDescending(p => (p.Max.X - p.Min.X + 1f) / (p.Max.Y - p.Min.Y + 1f)).First();
+                        Hold(game, longest, rotation: name == "hand-long" ? 0 : 1);
+                        game._player.SetPose(new Vector3(3.2f, 0f, 2.0f), 0f, 0f);
+                        break;
+                    }
                     case "hand-down": // the hand, looking as far down as the view goes: about half the top item still shows
                         Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.8f)), rotation: 1);
                         Hold(game, LoosePieceNear(game, 0, new Vector2(0.5f, 0.5f)), rotation: 0);
@@ -1681,7 +1695,10 @@ namespace StickerGame.Game
                 Piece target = LoosePieceNear(game, 0, new Vector2(0.4f, 0.7f), connected: true);
                 Piece blocker = LoosePieceNear(game, 2, new Vector2(0.5f, 0.5f));
                 Hold(game, blocker, rotation: 1);
-                Int2 aim = session.CenterMm(new Int2(target.Centroid.X + 3, target.Centroid.Y - 2)) + new Int2(7, -4);
+                // Stuck over part of the target's spot, as near its centre as it fits.
+                Int2 aim = target.Cells.OrderBy(c => c.DistanceSquared(target.Centroid + new Int2(3, -2)))
+                    .Select(c => session.CenterMm(c) + new Int2(7, -4))
+                    .First(a => session.PreviewPlacement(0, a, 1000).Kind == PlacementKind.Misplaced);
                 if (!session.Place(0, aim, 1000))
                     throw new InvalidOperationException("The blocker didn't fit.");
                 game.ProcessEvents();

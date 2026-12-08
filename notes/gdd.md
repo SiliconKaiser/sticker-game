@@ -72,8 +72,9 @@ While aiming a held piece/group at the wall, a snap preview shows when all of th
   never snaps or hints, so guessing isn't rewarded; the finished part grows outward from the anchors.
 
 Together these make sweeping the walls with a piece impractical. If the target spot is blocked by a misplaced
-sticker, the preview still shows at the snapped position but **red** ("can't place here"), and the stickers in the
-way **pulse red** (slowly, about once a second, and gently), so the player knows what to peel off. A snap (its own
+sticker, the preview still shows at the snapped position, **green** like any snap, and the stickers in the way **pulse
+amber** (slowly, about once a second): placing knocks them off (they fall, loose). When a correctly placed piece is in
+the way, the preview is **red** ("can't place here") and that piece pulses red. A snap (its own
 spot, or a join), also a blocked one, makes the **outline it would share** with the pieces it snaps to **glow** green,
 and those stuck pieces themselves (only the ones it would touch) **pulse green** like the blockers pulse red, so the
 player sees which pieces it belongs with. The same tolerance applies to snapping onto a misplaced
@@ -204,7 +205,9 @@ Goal: prove the core loop and get real numbers for pacing.
   so its inner lip is flush with the picture, standing ~2 cm proud of it; from Poly Haven's Ornate Mirror 01): the **pieces along those edges carry it**, each its own
   stretch, so the frame builds up as they go in and is whole, without a seam, once they're all placed; edge pieces
   stand out on the floor like a jigsaw's straight-edged pieces. At the room's corners the walls' frames meet in
-  mitres. Misplaced stickers can still go on the wall where the frame goes (it's drawn over them). A 4 × 4 cm oak rail stands in every corner from floor to
+  mitres. An edge piece's stretch of frame counts as part of it wherever it's stuck: no other sticker may overlap it, and it
+must lie on open wall like the piece (in its own spot the room is built round it). Misplaced stickers can still go
+on the free wall where the frame goes; one in the way of an edge piece's own spot is knocked off like any blocker. A 4 × 4 cm oak rail stands in every corner from floor to
   ceiling, so the pictures on two walls meet flush at its edge. The band
   itself is freshly painted, lighter and smoother than the plaster around it. Misplaced pieces can still go on the
   free wall above and below the band.
@@ -228,10 +231,6 @@ Goal: prove the core loop and get real numbers for pacing.
   (~1–2 pieces/min) 4 h is more like 300–600 pieces. Decide after the slice measures time per piece.
 - **Rotational look-alikes and skinny pieces:** the offline cutter doesn't check for them yet (the old in-game
   Voronoi cutter did).
-- **A misplaced edge piece's frame**: an edge piece carries its stretch of the gilt frame everywhere, so stuck on the
-  free wall (or turned) its frame reaches past its outline and can overlap stickers beside it; the rules only keep
-  the piece's own cells clear. Count the frame as part of the piece there, or let it be? Likewise a sticker
-  misplaced where the frame goes gets the frame drawn over it once the edge piece is in.
 - **Halves of one object** (the cutter cuts some distinctive objects in two, `notes/cutter.md`): should the scatter
   put the two halves far apart, so finding the second relies on remembering the first? The export doesn't pass the
   pairs to the game yet.

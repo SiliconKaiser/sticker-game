@@ -281,7 +281,8 @@ namespace StickerGame.Tests
         {
             Session session = TestLevels.Room();
             WallArea area = session.Areas[0];
-            Piece piece = TestLevels.LoosePieces(session, 1).First(p => p.Max.Y - p.Min.Y < 10 && p.Max.X - p.Min.X < 12);
+            Piece piece = TestLevels.LoosePieces(session, 1).Concat(TestLevels.LoosePieces(session, 0))
+                .First(p => p.FrameCells.Length == 0 && p.Max.Y - p.Min.Y < 10 && p.Max.X - p.Min.X < 12);
             TestLevels.Hold(session, piece, rotation: 0);
             // The aim that puts the piece's left column at x and its bottom row at y.
             Int2 AimAt(int x, int y) => session.CenterMm(piece.Centroid + new Int2(x - piece.Min.X, y - piece.Min.Y));
@@ -303,11 +304,42 @@ namespace StickerGame.Tests
         }
 
         [Test]
+        public void AnEdgePiecesFrameCountsForOverlaps()
+        {
+            Session session = TestLevels.Room();
+            WallArea area = session.Areas[0];
+            int frameRows = (session.Config.FrameMm + session.Config.CellMm - 1) / session.Config.CellMm;
+            // A piece along the band's bottom edge (its frame below it), and a small one off the edges.
+            Piece edge = TestLevels.LoosePieces(session, 1).First(p => p.FrameCells.Length > 0 && p.FrameCells.All(c => c.Y < 0) &&
+                                                                        p.Max.Y - p.Min.Y < 10);
+            Assert.That(edge.FrameCells.Length, Is.EqualTo(frameRows * edge.Cells.Count(c => c.Y == 0)));
+            Piece other = TestLevels.LoosePieces(session, 1).First(p => p.FrameCells.Length == 0 && p.Max.Y - p.Min.Y < 10);
+
+            // The edge piece above the band, its frame's rows between it and the band.
+            int bottom = area.Height + frameRows + 1;
+            TestLevels.Hold(session, edge, rotation: 0);
+            Assert.IsTrue(session.Place(0, session.CenterMm(edge.Centroid + new Int2(20 - edge.Min.X, bottom - edge.Min.Y)), 1000));
+            Group stuck = session.GroupOfPiece(edge.Id);
+            Int2 frameCell = edge.FrameCells.First(c => c.Y == -1);
+            Int2 frameMm = session.PosedCenter(frameCell, 0, stuck.Offset);
+            Assert.AreEqual(edge.Id, session.PieceAt(0, frameMm), "the frame's wall is the edge piece's");
+
+            // The other piece with its top cell on the frame: in the way. Below the frame's rows: free.
+            Int2 top = other.Cells.OrderByDescending(c => c.Y).First();
+            TestLevels.Hold(session, other, rotation: 0);
+            Int2 Aim(Int2 topMm) => topMm - session.CenterMm(top) + session.CenterMm(other.Centroid);
+            Assert.AreEqual(PlacementKind.Invalid, session.PreviewPlacement(0, Aim(frameMm), 1000).Kind, "on the frame");
+            Int2 under = session.PosedCenter(frameCell - new Int2(0, frameRows), 0, stuck.Offset);
+            Assert.AreEqual(PlacementKind.Misplaced, session.PreviewPlacement(0, Aim(under), 1000).Kind, "just under the frame");
+        }
+
+        [Test]
         public void AimingPastTheAreasEdgePinsTheStickerToIt()
         {
             Session session = TestLevels.Room();
             WallArea area = session.Areas[0];
-            Piece piece = TestLevels.LoosePieces(session, 1).First(p => p.Max.Y - p.Min.Y < 10 && p.Max.X - p.Min.X < 12);
+            Piece piece = TestLevels.LoosePieces(session, 1).Concat(TestLevels.LoosePieces(session, 0))
+                .First(p => p.FrameCells.Length == 0 && p.Max.Y - p.Min.Y < 10 && p.Max.X - p.Min.X < 12);
             int tall = piece.Max.Y - piece.Min.Y, wide = piece.Max.X - piece.Min.X;
             TestLevels.Hold(session, piece, rotation: 0);
             Int2 AimAt(int x, int y) => session.CenterMm(piece.Centroid + new Int2(x - piece.Min.X, y - piece.Min.Y));
@@ -322,9 +354,10 @@ namespace StickerGame.Tests
             AssertPinned(AimAt(25, top + 1), AimAt(25, top), "a cell past the top");
             AssertPinned(AimAt(25, top + 40) + new Int2(7, 3), AimAt(25, top) + new Int2(7, 0), "far past the top");
             AssertPinned(AimAt(25, -area.Below - 9), AimAt(25, -area.Below), "past the bottom");
-            AssertPinned(AimAt(-30, area.Height + 2), AimAt(0, area.Height + 2), "past the left end");
-            AssertPinned(AimAt(area.Width + 5, area.Height + 2), AimAt(area.Width - 1 - wide, area.Height + 2),
-                "past the right end");
+            // (Clear of the frame the pre-solved corner pieces carry above the band.)
+            int clear = area.Height + 6;
+            AssertPinned(AimAt(-30, clear), AimAt(0, clear), "past the left end");
+            AssertPinned(AimAt(area.Width + 5, clear), AimAt(area.Width - 1 - wide, clear), "past the right end");
             // Only the outer edge pins: past the bottom-left corner is the furniture, which still blocks.
             Assert.AreEqual(PlacementKind.Invalid, session.PreviewPlacement(0, AimAt(-30, -area.Below - 9), 1000).Kind);
 
@@ -721,11 +754,12 @@ namespace StickerGame.Tests
             // over "Right" (whose spots stay free).
             Piece a = null, b = null;
             Int2 shift = default;
-            foreach (Piece first in TestLevels.LoosePieces(session, 0).Where(p => p.Section == 0))
+            // (Off the band's edges: a frame would reach past wall B's band.)
+            foreach (Piece first in TestLevels.LoosePieces(session, 0).Where(p => p.Section == 0 && p.FrameCells.Length == 0))
             foreach (int id in first.Neighbors)
             {
                 Piece second = session.Pieces[id];
-                if (a != null || second.Section != 1 || session.GroupOfPiece(id).State != GroupState.Loose)
+                if (a != null || second.Section != 1 || second.FrameCells.Length > 0 || session.GroupOfPiece(id).State != GroupState.Loose)
                     continue;
                 for (int dy = -10; dy <= 10 && a == null; dy++)
                 for (int dx = 0; dx <= 49 && a == null; dx++)
