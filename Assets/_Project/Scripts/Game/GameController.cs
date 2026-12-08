@@ -31,7 +31,7 @@ namespace StickerGame.Game
         /// The held stack, in the hand's space (PlayerRig.Hand: at the eyes, turning with the body, not tilting with the
         /// view; metres, x right, y up, z ahead). Items are held at their true size, as seen by the held items' camera
         /// (its field of view fixed, PlayerRig.HeldFieldOfView, so the stack looks the same at any field of view). The selected one is on top, facing
-        /// the eyes and tipped back a little, hung by its top-left corner (of its turned outline's box) at
+        /// the eyes and tipped back (top away), so its bottom edge shows, hung by its top-left corner (of its turned outline's box) at
         /// StackCorner, a share of the half view toward the right and up, when looking straight ahead, so the top
         /// item fills the right third of the screen; a wide or tall one runs off the screen's right or bottom edge
         /// (looking down shows the rest). The items below fan out behind it, each a step further right, lower and back,
@@ -41,7 +41,7 @@ namespace StickerGame.Game
         /// </summary>
         const float HoldDistance = 0.7f;
         static readonly Vector2 StackCorner = new Vector2(0.3f, 0.05f);
-        const float StackTilt = 12f;
+        const float StackTilt = 30f;
         /// <summary>From one item to the next one below it, in the top item's plane (x, y) and behind it (z, more than a piece's thickness).</summary>
         static readonly Vector3 FanStep = new Vector3(0.08f, -0.06f, 0.1f);
         const float FanTurn = -5f;
