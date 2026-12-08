@@ -53,7 +53,7 @@ namespace StickerGame.Game
             public string[] Options;
             public Func<int> GetIndex;
             public Action<int> SetIndex;
-            public (string Action, string Keyboard, string Pad)[] Rows;
+            public (string Action, string[][] Keyboard, string[][] Pad)[] Rows;
         }
 
         const float NavigateFirstRepeat = 0.4f;
@@ -80,7 +80,7 @@ namespace StickerGame.Game
         Vector2 _lastMouse;
         float _scale = 1f;
         Rect[] _rects = Array.Empty<Rect>();
-        GUIStyle _title, _label, _centered, _value, _cell, _cellStrong, _message;
+        GUIStyle _title, _label, _centered, _value, _cell, _message;
         int _styleSize;
 
         /// <param name="resume">Closes the menu and goes back to the game (true: with a controller).</param>
@@ -369,7 +369,7 @@ namespace StickerGame.Game
                 DrawItem(items[i], _rects[i], i == _focus);
         }
 
-        const float RowHeight = 38f, RowGap = 6f, TableLine = 23f, ButtonWidth = 300f;
+        const float RowHeight = 38f, RowGap = 6f, TableLine = 28f, ButtonWidth = 300f;
 
         /// <summary>
         /// Places the panel and its items. The settings panel is as tall as its tallest tab whichever tab shows, with
@@ -554,10 +554,13 @@ namespace StickerGame.Game
                         var r = new Rect(rect.x, header.yMax + i * line, rect.width, line);
                         if (i % 2 == 0)
                             Box(r, new Color(1f, 1f, 1f, 0.04f), 6f * s);
-                        (string action, string keyboard, string pad) = item.Rows[i];
+                        (string action, string[][] keyboard, string[][] pad) = item.Rows[i];
                         Text(new Rect(r.x + 12f * s, r.y, keyboardAt - 16f * s, r.height), action, _cell, new Color(1f, 1f, 1f, 0.72f));
-                        Text(new Rect(r.x + keyboardAt, r.y, padAt - keyboardAt - 8f * s, r.height), keyboard, _cellStrong, Color.white);
-                        Text(new Rect(r.x + padAt, r.y, rect.width - padAt - 12f * s, r.height), pad, _cellStrong, Color.white);
+                        // The bindings as icons, alternatives split by a faint slash.
+                        Prompts.Draw(new Rect(r.x + keyboardAt, r.y, padAt - keyboardAt - 8f * s, r.height),
+                            Prompts.Join(keyboard, "  /  "), _cell, line * 1.25f, centred: false, shadow: false);
+                        Prompts.Draw(new Rect(r.x + padAt, r.y, rect.width - padAt - 12f * s, r.height),
+                            Prompts.Join(pad, "  /  "), _cell, line * 1.25f, centred: false, shadow: false);
                     }
                     break;
                 }
@@ -591,13 +594,12 @@ namespace StickerGame.Game
             _styleSize = size;
             var baseStyle = new GUIStyle(GUI.skin.label) { fontSize = size, wordWrap = false, clipping = TextClipping.Clip };
             baseStyle.normal.textColor = Color.white;
-            _label = new GUIStyle(baseStyle) { alignment = TextAnchor.MiddleLeft };
-            _centered = new GUIStyle(baseStyle) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
-            _value = new GUIStyle(baseStyle) { alignment = TextAnchor.MiddleRight };
-            _title = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(size * 1.6f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            _cell = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(size * 0.88f), alignment = TextAnchor.MiddleLeft };
-            _cellStrong = new GUIStyle(_cell) { fontStyle = FontStyle.Bold };
-            _message = new GUIStyle(baseStyle) { wordWrap = true, alignment = TextAnchor.MiddleCenter };
+            _label = Fonts.Use(new GUIStyle(baseStyle) { alignment = TextAnchor.MiddleLeft });
+            _centered = Fonts.Use(new GUIStyle(baseStyle) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold });
+            _value = Fonts.Use(new GUIStyle(baseStyle) { alignment = TextAnchor.MiddleRight });
+            _title = Fonts.Use(new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(size * 1.6f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter });
+            _cell = Fonts.Use(new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(size * 0.88f), alignment = TextAnchor.MiddleLeft });
+            _message = Fonts.Use(new GUIStyle(baseStyle) { wordWrap = true, alignment = TextAnchor.MiddleCenter });
             _message.normal.textColor = new Color(1f, 1f, 1f, 0.8f);
         }
     }

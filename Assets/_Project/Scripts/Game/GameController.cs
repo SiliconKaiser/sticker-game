@@ -55,14 +55,10 @@ namespace StickerGame.Game
         const float ResumeClickGrace = 0.25f;
         /// <summary>A dropped item starts this far out along the view (closer if something's right in front).</summary>
         const float DropDistance = 0.5f;
-        /// <summary>
-        /// Looking down, a dropped item starts at least this far out from the eye, measured flat (clear of the body);
-        /// the view's line reaches farther, up to MaxDropDistance, and an item seen straight down starts ahead of it.
-        /// </summary>
-        const float DropReach = 0.4f;
-        const float MaxDropDistance = 0.85f;
-        /// <summary>A throw leaves at most this far below level (degrees), however far down the player looks.</summary>
-        const float MaxTossDip = 25f;
+        /// <summary>A throw leaves at this speed along the view, plus a lift (TossLift) that makes it arc when thrown level.</summary>
+        const float TossSpeed = 2.4f, TossLift = 1.2f;
+        /// <summary>Looking down, the lift fades out by this angle below level (degrees): the throw goes where the player looks.</summary>
+        const float TossLiftFadeAngle = 45f;
         /// <summary>The most a thrown item spins as it leaves the hand (rad/s).</summary>
         const float TossSpin = 1.2f;
         /// <summary>
@@ -1004,30 +1000,22 @@ namespace StickerGame.Game
                 return;
             Transform eye = _player.Camera.transform;
             int group = _session.Release();
-            // It leaves from the middle of the view, not from the stack: the throw reads better from where the player
-            // looks. Looking down, that line is followed farther, and the start is moved ahead, so it stays clear of
-            // the body (DropReach, measured flat) and the throw goes out into the room rather than down at the feet.
-            Vector3 ahead = Vector3.ProjectOnPlane(_player.transform.forward, Vector3.up).normalized;
-            float level = Vector3.Dot(eye.forward, ahead); // cos of the view's angle below (or above) level
-            float along = Mathf.Clamp(DropReach / Mathf.Max(level, 0.01f), DropDistance, MaxDropDistance);
-            Vector3 start = eye.position + eye.forward * along;
-            float flat = Vector3.Dot(start - eye.position, ahead);
-            if (flat < DropReach)
-                start += ahead * (DropReach - flat);
+            // It leaves from the middle of the view, not from the stack, and goes where the player looks: the throw
+            // reads better that way. Thrown pieces never touch the player's body, so looking down it starts below the
+            // eye and flies at the spot under the crosshair.
+            float clear = DropDistance;
             // Something in the way (a wall, the table) brings the start closer; the player's own body doesn't (a ray
             // looking down passes through it).
-            Vector3 toStart = start - eye.position;
-            float clear = toStart.magnitude;
-            foreach (RaycastHit hit in Physics.RaycastAll(eye.position, toStart.normalized, clear + 0.15f,
+            foreach (RaycastHit hit in Physics.RaycastAll(eye.position, eye.forward, DropDistance + 0.15f,
                          ~(1 << PlayerRig.HeldLayer), QueryTriggerInteraction.Ignore))
                 if (hit.collider != _player.Controller)
                     clear = Mathf.Min(clear, Mathf.Max(hit.distance - 0.15f, 0.12f));
-            start = eye.position + toStart.normalized * clear;
+            Vector3 start = eye.position + eye.forward * clear;
             Quaternion facing = eye.rotation * Quaternion.Euler(0f, 0f, 90f * _session.GetGroup(group).Rotation);
-            float dip = Mathf.Min(Vector3.Angle(ahead, eye.forward) * (eye.forward.y < 0f ? 1f : 0f), MaxTossDip);
-            Vector3 throwDirection = eye.forward.y < 0f ? Quaternion.AngleAxis(dip, Vector3.Cross(Vector3.up, ahead)) * ahead : eye.forward;
+            float below = Mathf.Asin(Mathf.Clamp(-eye.forward.y, -1f, 1f)) * Mathf.Rad2Deg; // degrees below level
+            float lift = TossLift * Mathf.Clamp01(1f - below / TossLiftFadeAngle);
             // A slight random spin (up to TossSpin rad/s about any axis), so no two throws fly quite alike.
-            _views.Toss(group, start, facing, throwDirection * 2.4f + Vector3.up * 1.2f + _player.Velocity,
+            _views.Toss(group, start, facing, eye.forward * TossSpeed + Vector3.up * lift + _player.Velocity,
                 UnityEngine.Random.insideUnitSphere * TossSpin);
             _sfx.Play("toss", 0.7f);
         }
@@ -1244,26 +1232,31 @@ namespace StickerGame.Game
                 _cycleHintAlpha = Mathf.MoveTowards(_cycleHintAlpha, cycle ? 1f : 0f, Time.unscaledDeltaTime * 3f);
             }
             float y = Screen.height * 0.72f;
-            DrawHint(y, scale, _rotateHintAlpha, $"Press {HintKeys("Rotate")} to rotate");
-            DrawHint(y + 44f * scale * _rotateHintAlpha, scale, _cycleHintAlpha, $"Press {HintKeys("Cycle pieces")} to switch pieces");
+            DrawHint(y, scale, _rotateHintAlpha, HintLine("Rotate", "to rotate"));
+            DrawHint(y + 48f * scale * _rotateHintAlpha, scale, _cycleHintAlpha, HintLine("Cycle pieces", "to switch pieces"));
         }
 
-        void DrawHint(float y, float scale, float alpha, string text)
+        void DrawHint(float y, float scale, float alpha, List<string> line)
         {
             if (alpha <= 0f)
                 return;
             Color color = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, alpha);
-            Shadowed(new Rect(0, y, Screen.width, 40 * scale), text, _big);
+            Prompts.Draw(new Rect(0, y, Screen.width, 44 * scale), line, _big, _big.fontSize * 2.1f, centred: true, shadow: true);
             GUI.color = color;
         }
 
-        /// <summary>An action's first binding on the device used last, as "Q or E" (from <see cref="Controls.Map"/>).</summary>
-        string HintKeys(string action)
+        /// <summary>
+        /// "Press [Q] or [E] to rotate": an action's keys on the device used last (its first binding in
+        /// <see cref="Controls.Map"/>), as icons.
+        /// </summary>
+        List<string> HintLine(string action, string what)
         {
-            (string _, string keyboard, string pad) = Controls.Map.First(m => m.Action == action);
-            string first = (_usingPad ? pad : keyboard).Split('/')[0];
-            return string.Join(" or ", first.Split('·').Select(k => k.Trim()));
+            (string _, string[][] keyboard, string[][] pad) = Controls.Map.First(m => m.Action == action);
+            var line = new List<string> { "Press " };
+            line.AddRange(Prompts.Join((_usingPad ? pad : keyboard)[0].Select(key => new[] { key }), " or "));
+            line.Add(" " + what);
+            return line;
         }
 
         void EnsureStyles()
@@ -1271,10 +1264,10 @@ namespace StickerGame.Game
             if (_label != null)
                 return;
             int size = Mathf.Max(13, Screen.height / 48);
-            _label = new GUIStyle(GUI.skin.label) { fontSize = size, wordWrap = false };
-            _small = new GUIStyle(_label) { fontSize = Mathf.Max(11, size * 4 / 5) };
-            _centered = new GUIStyle(_label) { alignment = TextAnchor.UpperCenter };
-            _big = new GUIStyle(_label) { fontSize = size * 3 / 2, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            _label = Fonts.Use(new GUIStyle(GUI.skin.label) { fontSize = size, wordWrap = false });
+            _small = Fonts.Use(new GUIStyle(_label) { fontSize = Mathf.Max(11, size * 4 / 5) });
+            _centered = Fonts.Use(new GUIStyle(_label) { alignment = TextAnchor.UpperCenter });
+            _big = Fonts.Use(new GUIStyle(_label) { fontSize = size * 3 / 2, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold });
         }
 
         static void Shadowed(Rect rect, string text, GUIStyle style)

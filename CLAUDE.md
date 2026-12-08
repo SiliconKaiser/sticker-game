@@ -2,7 +2,9 @@
 
 "Quiet Restoration" is the game's name (shown on the title screen; `GameController.Title`). "Sticker Game"
 was the working title and is still the project's, the code's and the build's name. The title font is Italianno
-(`Resources/Fonts`, SIL Open Font License alongside). The itch.io cover is `promo/itch-cover.png`, made by
+(`Resources/Fonts`, SIL Open Font License alongside); every other in-game text is in Noto Serif (`Fonts`, same folder and
+license), except the build label. Input icons in hints and the controls list are Kenney's Input Prompts (CC0,
+`Resources/Prompts`, the "Double" 128 px set: keyboard and mouse, Xbox), drawn by `Prompts`. The itch.io cover is `promo/itch-cover.png`, made by
 `python3 tools/promo/cover.py`; the mouse cursor is `Resources/Cursors/cursor.bytes` (a PNG), made by
 `python3 tools/promo/cursor.py`. Web builds use the `Assets/WebGLTemplates/Fill` page: just the game, filling its frame.
 
@@ -56,7 +58,7 @@ Names in use:
 - Unity assembly `StickerGame.Game`: `GameController` (on the "Game" object in `Assets/Scenes/Room.unity`; builds
   everything at runtime), `Room` (room geometry from the wall specs), `MuralArt` and `PieceArt` (the pieces' 4 cm wooden slabs, from the outlines; `Piece.shader` draws their wood), `FrameArt` (the band's gilt frame, carried by the edge pieces; made by `tools/frame/strip.py` into `Resources/Frame`), `SectionReveal` and `Sparkles` (a finished section's seamless sweep), `StickerViews`, `Ghost` (a see-through slab; also a snap's shared-border glow), `Reticle` (the crosshair), `Sfx` (sound effects, notes/audio.md),
   `Mixer` (the audio mixer's volumes and the music), `PauseMenu` (IMGUI; Resume, Settings, Reset), `Settings` (the
-  player's settings, PlayerPrefs), `PlayerRig` (and `Controls`, the bindings and the menu's binding list; held items are on `PlayerRig.HeldLayer`, drawn
+  player's settings, PlayerPrefs), `Fonts` (the text font), `Prompts` (input icons in a line of text), `PlayerRig` (and `Controls`, the bindings and `Controls.Map`, their icons for the menu's list and the hints; held items are on `PlayerRig.HeldLayer`, drawn
 by an overlay camera over the room).
 - The room's look is not built at runtime: `Room` (in `RoomBuilder.cs`) makes only its layout and colliders, and
   `RoomBake` (**Tools → Sticker Game → Build & Bake Room**; headless: `scripts/editor.sh batch -executeMethod
@@ -71,7 +73,8 @@ by an overlay camera over the room).
 - Editor assembly `StickerGame.GameEditor`: `RoomBake`, `RoomSceneSetup` (**Tools → Sticker Game → Create Room Scene**),
   `AudioSetup` (**Tools → Sticker Game → Create Audio Mixer**, `Resources/Audio/Mixer.mixer`) and `MusicImport`
   (music under `Resources/Music/` streams on desktop, stays compressed in memory on the web) and `SoundImport`
-  (sound effects under `Resources/Audio/` preload, decompressed).
+  (sound effects under `Resources/Audio/` preload, decompressed) and `PromptImport` (input icons: mipmapped,
+  uncompressed).
 - Murals are cut offline around the objects SAM 2 finds (`tools/cutter/setup_sam.sh` once, `tools/cutter/segment.py`
   ~30 min on the CPU, `tools/cutter/semantic.py`), then `tools/cutter/export.py`; see `notes/cutter.md`. Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map), `-cells.bytes`

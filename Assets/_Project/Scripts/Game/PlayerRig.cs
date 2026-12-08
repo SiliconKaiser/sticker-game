@@ -37,19 +37,22 @@ namespace StickerGame.Game
         public readonly InputAction TabNext = new InputAction("Next tab", InputActionType.Button, "<Gamepad>/rightShoulder");
 
         /// <summary>
-        /// The bindings as the menu lists them: action, mouse and keyboard, controller (Xbox names). Keep in step with
-        /// the bindings below.
+        /// The bindings as the menu lists them and the hints name them: action, mouse and keyboard, controller (Xbox).
+        /// Each is a list of alternatives, each a line of <see cref="Prompts"/> parts (icons, and text such as
+        /// "(hold)"); the first alternative is the one hints show. Keep in step with the bindings below.
         /// </summary>
-        public static readonly (string Action, string Keyboard, string Pad)[] Map =
+        public static readonly (string Action, string[][] Keyboard, string[][] Pad)[] Map =
         {
-            ("Move", "W · A · S · D / arrow keys", "Left stick"),
-            ("Look", "Mouse", "Right stick"),
-            ("Pick up / Place", "Left click", "A"),
-            ("Rotate", "Q · E", "LB · RB"),
-            ("Cycle pieces", "Z · X / scroll wheel", "LT · RT"),
-            ("Inspect", "Shift (hold)", "Y"),
-            ("Drop", "Right click", "X"),
-            ("Pause", "Esc / P", "Start")
+            ("Move", new[] { new[] { "[keyboard_w]", "[keyboard_a]", "[keyboard_s]", "[keyboard_d]" }, new[] { "[keyboard_arrows]" } },
+                new[] { new[] { "[xbox_stick_l]" } }),
+            ("Look", new[] { new[] { "[mouse_move]" } }, new[] { new[] { "[xbox_stick_r]" } }),
+            ("Pick up / Place", new[] { new[] { "[mouse_left]" } }, new[] { new[] { "[xbox_button_a]" } }),
+            ("Rotate", new[] { new[] { "[keyboard_q]", "[keyboard_e]" } }, new[] { new[] { "[xbox_lb]", "[xbox_rb]" } }),
+            ("Cycle pieces", new[] { new[] { "[keyboard_z]", "[keyboard_x]" }, new[] { "[mouse_scroll]" } },
+                new[] { new[] { "[xbox_lt]", "[xbox_rt]" } }),
+            ("Inspect", new[] { new[] { "[keyboard_shift]", " (hold)" } }, new[] { new[] { "[xbox_button_y]" } }),
+            ("Drop", new[] { new[] { "[mouse_right]" } }, new[] { new[] { "[xbox_button_x]" } }),
+            ("Pause", new[] { new[] { "[keyboard_escape]" }, new[] { "[keyboard_p]" } }, new[] { new[] { "[xbox_button_menu]" } })
         };
 
         public Controls()
