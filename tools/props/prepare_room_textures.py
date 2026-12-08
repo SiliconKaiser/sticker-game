@@ -44,7 +44,7 @@ TABLE_STAINS = {
     "walnut": (0.35, (0.42, 0.29, 0.2)),
     "weathered grey": (0.85, (1.15, 1.12, 1.08)),
 }
-TABLE_STAIN = "natural"
+TABLE_STAIN = "walnut"
 desaturate, tint = TABLE_STAINS[TABLE_STAIN]
 tinted(SRC / "WoodenTable_01/textures/WoodenTable_01_diff_1k.jpg", OUT / "table-color.jpg", tint, desaturate)
 
