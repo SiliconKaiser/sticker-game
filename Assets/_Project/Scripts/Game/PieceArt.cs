@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using StickerGame.Core;
 using UnityEngine;
 
@@ -110,7 +111,8 @@ namespace StickerGame.Game
     /// slab of wood cut along its outline: the mural on the front, wood on the sides and back. Its sides tell the
     /// slab's wood from its front by the mesh's second UV (x = 1 on wood), and Piece.shader draws the wood's grain from
     /// the positions, so the grain runs up the mural. A piece along the band's top or bottom edge also carries its run
-    /// of the band's frame (FrameArt), as the mesh's second submesh.
+    /// of the band's frame (FrameArt): part of the same object everywhere (one mesh, Piece.shader telling the gilt apart
+    /// by the second UV; its solid boxes; Covers), so whatever handles the piece handles its frame.
     /// </summary>
     public sealed class PieceArt
     {
@@ -123,36 +125,27 @@ namespace StickerGame.Game
 
         /// <summary>The mural around the piece, a cell's margin all round; its outline cuts it.</summary>
         public readonly Texture2D Texture;
-        /// <summary>The slab: front, sides and back; its runs of frame, if any, as a second submesh.</summary>
+        /// <summary>The slab: front, sides and back, and its runs of frame, if any.</summary>
         public readonly Mesh Solid;
-        /// <summary>The same in one submesh, for the ghost (which draws one submesh once per material).</summary>
-        public readonly Mesh GhostShape;
         /// <summary>A quad over the texture, on the front (the snap's border glow).</summary>
         public readonly Mesh Flat;
         /// <summary>The texture quad's lower-left corner and size, in mural meters.</summary>
         public readonly Vector2 QuadMin;
         public readonly Vector2 QuadSize;
-        /// <summary>Rectangles covering the piece's cells exactly, in mural meters (its colliders).</summary>
-        public readonly Rect[] Boxes;
-        /// <summary>Boxes round its runs of frame, in mural meters (colliders too); none off the band's edges.</summary>
-        public readonly Bounds[] FrameBoxes;
+        /// <summary>
+        /// The solid it is, as boxes in mural meters (its colliders): its cells exactly, PieceArt.Thickness deep, then
+        /// its runs of frame.
+        /// </summary>
+        public readonly Bounds[] Boxes;
+        readonly int _frameBoxes;
+        /// <summary>The last of the Boxes: its runs of frame.</summary>
+        public IEnumerable<Bounds> FrameBoxes => Boxes.Skip(Boxes.Length - _frameBoxes);
         readonly bool[] _own;
         readonly int _pixelWidth, _pixelHeight;
 
-        PieceArt(Texture2D texture, bool[] own, Vector2 quadMin, Vector2 quadSize, Rect[] boxes, Bounds[] frameBoxes, Mesh solid, Mesh flat)
+        PieceArt(Texture2D texture, bool[] own, Vector2 quadMin, Vector2 quadSize, Bounds[] boxes, int frameBoxes, Mesh solid, Mesh flat)
         {
-            GhostShape = solid;
-            if (solid.subMeshCount > 1)
-            {
-                GhostShape = UnityEngine.Object.Instantiate(solid);
-                GhostShape.name = solid.name + " (ghost)";
-                var all = new List<int>(solid.GetTriangles(0));
-                for (int s = 1; s < solid.subMeshCount; s++)
-                    all.AddRange(solid.GetTriangles(s));
-                GhostShape.subMeshCount = 1;
-                GhostShape.SetTriangles(all, 0);
-            }
-            FrameBoxes = frameBoxes;
+            _frameBoxes = frameBoxes;
             Texture = texture;
             _own = own;
             _pixelWidth = texture.width;
@@ -164,9 +157,19 @@ namespace StickerGame.Game
             Flat = flat;
         }
 
-        /// <summary>Whether a point in mural meters is on the piece (its label-map pixels).</summary>
-        public bool IsOpaqueAt(Vector2 muralMeters)
+        /// <summary>
+        /// Whether a point in mural meters (on or a hair outside its surface, e.g. a ray's hit) is on the piece: over its
+        /// own label-map pixels (its cell boxes are a little coarser than its outline), or on its frame.
+        /// </summary>
+        public bool Covers(Vector3 muralMeters)
         {
+            foreach (Bounds box in FrameBoxes)
+            {
+                Bounds near = box;
+                near.Expand(0.002f);
+                if (near.Contains(muralMeters))
+                    return true;
+            }
             int px = Mathf.FloorToInt((muralMeters.x - QuadMin.x) / QuadSize.x * _pixelWidth);
             int py = Mathf.FloorToInt((muralMeters.y - QuadMin.y) / QuadSize.y * _pixelHeight);
             return px >= 0 && py >= 0 && px < _pixelWidth && py < _pixelHeight && _own[py * _pixelWidth + px];
@@ -221,17 +224,19 @@ namespace StickerGame.Game
                     foreach (FrameArt.Run run in runs)
                         frame.AddRun(run, Edge(run), stripOffset, vertices, normals, tangents, uvs, surface, indices);
                 });
-            var frameBoxes = new Bounds[runs.Count];
-            for (int i = 0; i < runs.Count; i++)
-                frameBoxes[i] = frame.Box(runs[i], Edge(runs[i]));
-            return new PieceArt(texture, own, quadMin, quadSize, CellBoxes(piece, cellMeters), frameBoxes, solid,
+            var boxes = new List<Bounds>();
+            foreach (Rect box in CellBoxes(piece, cellMeters))
+                boxes.Add(new Bounds(new Vector3(box.center.x, box.center.y, Thickness / 2f), new Vector3(box.width, box.height, Thickness)));
+            foreach (FrameArt.Run run in runs)
+                boxes.Add(frame.Box(run, Edge(run)));
+            return new PieceArt(texture, own, quadMin, quadSize, boxes.ToArray(), runs.Count, solid,
                 Quad($"Piece {piece.Id} front quad", quadMin, quadSize));
         }
 
         /// <summary>
         /// The slab: the outline's triangles as the front (z = 0, facing −z) and the back (z = Thickness), and its sides
         /// between them, smooth where the outline bends gently; and whatever <paramref name="addFrame"/> adds (its runs of
-        /// frame) as a second submesh, when it adds any.
+        /// frame).
         /// </summary>
         static Mesh Slab(int id, Vector2[] points, int[] triangles, Vector2 quadMin, Vector2 quadSize, FrameAdder addFrame)
         {
@@ -286,8 +291,7 @@ namespace StickerGame.Game
             var tangents = new List<Vector4>(vertices.Count);
             for (int i = 0; i < vertices.Count; i++)
                 tangents.Add(new Vector4(1f, 0f, 0f, 1f));
-            var frameIndices = new List<int>();
-            addFrame(vertices, normals, tangents, uvs, surface, frameIndices);
+            addFrame(vertices, normals, tangents, uvs, surface, indices);
 
             var mesh = new Mesh { name = $"Piece {id} slab" };
             if (vertices.Count > 65535)
@@ -297,10 +301,7 @@ namespace StickerGame.Game
             mesh.SetTangents(tangents);
             mesh.SetUVs(0, uvs);
             mesh.SetUVs(1, surface);
-            mesh.subMeshCount = frameIndices.Count > 0 ? 2 : 1;
             mesh.SetTriangles(indices, 0);
-            if (frameIndices.Count > 0)
-                mesh.SetTriangles(frameIndices, 1);
             mesh.RecalculateBounds();
             return mesh;
         }

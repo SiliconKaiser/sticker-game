@@ -810,8 +810,7 @@ namespace StickerGame.Game
                         return WallTarget(group.Wall, OnPicture(group.Wall, eye, hit.point), hit.normal, group.Id);
                     if (group.State != GroupState.Loose)
                         continue;
-                    Vector3 local = piece.transform.InverseTransformPoint(hit.point);
-                    if (!piece.Art.IsOpaqueAt(new Vector2(local.x, local.y)))
+                    if (!piece.Art.Covers(piece.transform.InverseTransformPoint(hit.point)))
                         continue;
                     return new Target
                     {
@@ -1125,14 +1124,16 @@ namespace StickerGame.Game
             }
         }
 
+        /// <summary>How far the group reaches from its centroid (the pivot it's held by), across its face: its boxes' corners, frame included.</summary>
         float Radius(Group group)
         {
-            Int2 c = group.Centroid;
-            int most = 0;
+            Vector2 c = new Vector2(group.Centroid.X + 0.5f, group.Centroid.Y + 0.5f) * _cell;
+            float most = 0f;
             foreach (int pieceId in group.Pieces)
-            foreach (Int2 cell in _session.Pieces[pieceId].Cells)
-                most = Math.Max(most, (cell.X - c.X) * (cell.X - c.X) + (cell.Y - c.Y) * (cell.Y - c.Y));
-            return (Mathf.Sqrt(most) + 0.7f) * _cell;
+            foreach (Bounds box in _views.Piece(pieceId).Art.Boxes)
+            foreach (Vector2 corner in new[] { (Vector2)box.min, new Vector2(box.min.x, box.max.y), new Vector2(box.max.x, box.min.y), (Vector2)box.max })
+                most = Mathf.Max(most, (corner - c).sqrMagnitude);
+            return Mathf.Sqrt(most);
         }
 
         // ------------------------------------------------------------------ HUD
@@ -1407,6 +1408,9 @@ namespace StickerGame.Game
                     case "pickup":
                         game.StartCoroutine(PickUpFromTheFloor(game));
                         break;
+                    case "pickup-frame": // the same, aiming at an edge piece's frame
+                        game.StartCoroutine(PickUpFromTheFloor(game, byFrame: true));
+                        break;
                     case "corner":
                         FinishedCorner(game);
                         break;
@@ -1655,18 +1659,40 @@ namespace StickerGame.Game
             }
 
             /// <summary>Looks at a loose piece on the floor and clicks it, as a player would.</summary>
-            static IEnumerator PickUpFromTheFloor(GameController game)
+            static IEnumerator PickUpFromTheFloor(GameController game, bool byFrame = false)
             {
                 Session session = game._session;
                 Vector3 stand = new Vector3(3.2f, 0f, 1.4f);
-                Group group = session.Groups.Where(g => g.State == GroupState.Loose)
+                game._player.SetPose(stand, 0f, 0f);
+                var candidates = session.Groups.Where(g => g.State == GroupState.Loose &&
+                                                           (!byFrame || session.Pieces[g.Pieces[0]].FrameCells.Length > 0))
                     .Select(g => (Group: g, At: game._views.Get(g.Id).Transform.position))
                     .Where(c => c.At.y < 0.05f && (c.At - stand).magnitude > 0.8f)
-                    .OrderBy(c => (c.At - stand).magnitude).First().Group;
-                game._player.SetPose(stand, 0f, 0f);
+                    .OrderBy(c => (c.At - stand).magnitude).Select(c => c.Group).ToList();
+                Group group = candidates[0];
                 game._player.LookAt(game._views.Get(group.Id).Transform.position);
                 for (int i = 0; i < 20; i++)
                     yield return null;
+                if (byFrame)
+                {
+                    // The nearest edge piece whose frame is in sight (not under another piece) and in reach.
+                    group = candidates.FirstOrDefault(g =>
+                    {
+                        PieceView framed = game._views.Piece(g.Pieces[0]);
+                        // From 1.2 m away, on the side toward the room's middle (open floor).
+                        Vector3 at = framed.transform.position;
+                        Vector3 middle = new Vector3(game._room.Width / 2f, 0f, game._room.Depth / 2f);
+                        Vector3 toward = new Vector3(middle.x - at.x, 0f, middle.z - at.z).normalized;
+                        game._player.SetPose(new Vector3(at.x, 0f, at.z) + toward * 1.2f, 0f, 0f);
+                        Physics.SyncTransforms();
+                        game._player.LookAt(framed.transform.TransformPoint(framed.Art.FrameBoxes.First().center));
+                        game.Refresh();
+                        return game._target.Kind == TargetKind.Loose && game._target.Group == g.Id &&
+                               game._target.DistanceMm <= session.Config.PickupReachMm;
+                    }) ?? throw new InvalidOperationException("No edge piece's frame in sight and in reach.");
+                    for (int i = 0; i < 5; i++)
+                        yield return null;
+                }
                 game.Refresh();
                 if (game._target.Kind != TargetKind.Loose)
                     throw new InvalidOperationException($"Not aiming at a loose piece: {game._target.Kind}.");
@@ -1677,7 +1703,11 @@ namespace StickerGame.Game
                     return Mathf.Atan2(-up.x, up.y) * Mathf.Rad2Deg;
                 }
                 float lay = ScreenAngle();
+                if (byFrame)
+                    Debug.Log($"[Sticker Game] aiming at the frame of group {id}");
                 game.Click();
+                if (session.GetGroup(id).State != GroupState.Held)
+                    throw new InvalidOperationException($"Clicking group {id} didn't pick it up.");
                 for (int i = 0; i < 40; i++)
                     yield return null;
                 Debug.Log($"[Sticker Game] picked up group {id}: lay at rotation {before}, art up at {lay:F0}° on " +

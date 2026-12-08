@@ -163,16 +163,11 @@ namespace StickerGame.Game
             view.Renderer = go.AddComponent<MeshRenderer>();
             // The grain runs on along the strip, as if the whole mural were cut from one panel.
             view.Material = Materials.Piece(art.Texture, _level.StripStart(piece.HomeWall) * _cell);
-            // The frame (a second submesh, if any) is drawn by the same material (Piece.shader tells it apart).
-            view.Renderer.sharedMaterials = art.Solid.subMeshCount == 2 ? new[] { view.Material, view.Material } : new[] { view.Material };
+            view.Renderer.sharedMaterial = view.Material;
             view.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            var boxes = new List<Bounds>();
-            foreach (Rect box in art.Boxes)
-                boxes.Add(new Bounds(new Vector3(box.center.x, box.center.y, PieceArt.Thickness / 2f),
-                    new Vector3(box.width, box.height, PieceArt.Thickness)));
-            boxes.AddRange(art.FrameBoxes);
-            view.Colliders = new BoxCollider[boxes.Count];
-            for (int i = 0; i < boxes.Count; i++)
+            Bounds[] boxes = art.Boxes;
+            view.Colliders = new BoxCollider[boxes.Length];
+            for (int i = 0; i < boxes.Length; i++)
             {
                 var collider = view.Colliders[i] = go.AddComponent<BoxCollider>();
                 collider.center = boxes[i].center;
