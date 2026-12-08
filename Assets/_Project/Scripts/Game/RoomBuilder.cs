@@ -121,7 +121,7 @@ namespace StickerGame.Game
         public const float CrownHeight = 0.17f, CrownDepth = 0.15f;
         /// <summary>
         /// The band's frame (FrameArt), carried by the pieces along its edges, reaches at most this far out from the
-        /// band, above and below it: that wall is kept free of stickers.
+        /// band, above and below it. Misplaced stickers may still go there (the frame is drawn over them).
         /// </summary>
         public const float FrameWidth = 0.10f;
         /// <summary>Furniture this close to a wall must stay below the dado rail.</summary>
@@ -328,9 +328,8 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// Free wall rows below and above each band, minus the band's frame (FrameWidth either side of it) and every solid
-        /// box (not a wall) that stands within ObstacleReach in front of the wall or is set into it: the mouldings, the
-        /// windows.
+        /// Free wall rows below and above each band, minus every solid box (not a wall) that stands within ObstacleReach
+        /// in front of the wall or is set into it: the mouldings, the windows.
         /// </summary>
         void BuildAreas()
         {
@@ -362,9 +361,6 @@ namespace StickerGame.Game
                     obstacles.Add(Rect.MinMaxRect(min.x - ObstacleMargin, min.y - ObstacleMargin,
                         max.x + ObstacleMargin, max.y + ObstacleMargin));
                 }
-                float band = _walls[w].Height * _cell;
-                obstacles.Add(Rect.MinMaxRect(float.MinValue / 4, -FrameWidth - ObstacleMargin, float.MaxValue / 4, 0f));
-                obstacles.Add(Rect.MinMaxRect(float.MinValue / 4, band, float.MaxValue / 4, band + FrameWidth + ObstacleMargin));
                 float cell = _cell;
                 Areas[w] = new WallArea(_walls[w], below, above, (x, y) =>
                 {

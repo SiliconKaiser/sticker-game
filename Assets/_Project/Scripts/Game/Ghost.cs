@@ -203,7 +203,7 @@ namespace StickerGame.Game
                 PieceArt art = views.Piece(pieceId).Art;
                 var go = new GameObject($"Ghost piece {pieceId}");
                 go.transform.SetParent(_content, false);
-                go.AddComponent<MeshFilter>().sharedMesh = art.Solid;
+                go.AddComponent<MeshFilter>().sharedMesh = art.GhostShape;
                 var renderer = go.AddComponent<MeshRenderer>();
                 // One submesh drawn once per material, in their render queues' order: depth, colour, x-ray.
                 Material[] steps =

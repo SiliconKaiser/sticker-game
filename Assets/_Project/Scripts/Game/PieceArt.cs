@@ -123,8 +123,10 @@ namespace StickerGame.Game
 
         /// <summary>The mural around the piece, a cell's margin all round; its outline cuts it.</summary>
         public readonly Texture2D Texture;
-        /// <summary>The slab: front, sides and back.</summary>
+        /// <summary>The slab: front, sides and back; its runs of frame, if any, as a second submesh.</summary>
         public readonly Mesh Solid;
+        /// <summary>The same in one submesh, for the ghost (which draws one submesh once per material).</summary>
+        public readonly Mesh GhostShape;
         /// <summary>A quad over the texture, on the front (the snap's border glow).</summary>
         public readonly Mesh Flat;
         /// <summary>The texture quad's lower-left corner and size, in mural meters.</summary>
@@ -139,6 +141,17 @@ namespace StickerGame.Game
 
         PieceArt(Texture2D texture, bool[] own, Vector2 quadMin, Vector2 quadSize, Rect[] boxes, Bounds[] frameBoxes, Mesh solid, Mesh flat)
         {
+            GhostShape = solid;
+            if (solid.subMeshCount > 1)
+            {
+                GhostShape = UnityEngine.Object.Instantiate(solid);
+                GhostShape.name = solid.name + " (ghost)";
+                var all = new List<int>(solid.GetTriangles(0));
+                for (int s = 1; s < solid.subMeshCount; s++)
+                    all.AddRange(solid.GetTriangles(s));
+                GhostShape.subMeshCount = 1;
+                GhostShape.SetTriangles(all, 0);
+            }
             FrameBoxes = frameBoxes;
             Texture = texture;
             _own = own;

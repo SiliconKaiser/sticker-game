@@ -1338,6 +1338,9 @@ namespace StickerGame.Game
                     case "hint":
                         AimHeldAtOwnSpot(game, wall: 2, offset: Vector2.zero);
                         break;
+                    case "hint-edge": // the same with a piece along the band's top edge: its ghost shows its frame
+                        AimHeldAtOwnSpot(game, wall: 2, offset: new Vector2(0f, -0.25f), height: 1f);
+                        break;
                     case "near":
                         AimHeldAtOwnSpot(game, wall: 3, offset: new Vector2(0.35f, 0.1f));
                         break;
@@ -1540,9 +1543,9 @@ namespace StickerGame.Game
                 game._player.LookAt(point);
             }
 
-            static void AimHeldAtOwnSpot(GameController game, int wall, Vector2 offset)
+            static void AimHeldAtOwnSpot(GameController game, int wall, Vector2 offset, float height = 0.7f)
             {
-                Piece piece = LoosePieceNear(game, wall, new Vector2(0.5f, 0.7f), connected: true);
+                Piece piece = LoosePieceNear(game, wall, new Vector2(0.5f, height), connected: true);
                 Hold(game, piece, rotation: 0);
                 Face(game, wall, new Vector2(piece.Centroid.X + 0.5f, piece.Centroid.Y + 0.5f) + offset / game._cell, 1.0f);
             }

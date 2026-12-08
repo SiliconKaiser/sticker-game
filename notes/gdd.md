@@ -204,7 +204,7 @@ Goal: prove the core loop and get real numbers for pacing.
   proud of the picture, from Poly Haven's Ornate Mirror 01): the **pieces along those edges carry it**, each its own
   stretch, so the frame builds up as they go in and is whole, without a seam, once they're all placed; edge pieces
   stand out on the floor like a jigsaw's straight-edged pieces. At the room's corners the walls' frames meet in
-  mitres. Stickers can't go on the wall the frame takes. A 4 × 4 cm oak rail stands in every corner from floor to
+  mitres. Misplaced stickers can still go on the wall where the frame goes (it's drawn over them). A 4 × 4 cm oak rail stands in every corner from floor to
   ceiling, so the pictures on two walls meet flush at its edge. The band
   itself is freshly painted, lighter and smoother than the plaster around it. Misplaced pieces can still go on the
   free wall above and below the band.
@@ -230,8 +230,8 @@ Goal: prove the core loop and get real numbers for pacing.
   Voronoi cutter did).
 - **A misplaced edge piece's frame**: an edge piece carries its stretch of the gilt frame everywhere, so stuck on the
   free wall (or turned) its frame reaches past its outline and can overlap stickers beside it; the rules only keep
-  the piece's own cells clear. Count the frame as part of the piece there, or let it be? The ghost (where a held
-  piece would go) doesn't show the frame either.
+  the piece's own cells clear. Count the frame as part of the piece there, or let it be? Likewise a sticker
+  misplaced where the frame goes gets the frame drawn over it once the edge piece is in.
 - **Halves of one object** (the cutter cuts some distinctive objects in two, `notes/cutter.md`): should the scatter
   put the two halves far apart, so finding the second relies on remembering the first? The export doesn't pass the
   pairs to the game yet.
