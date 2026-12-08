@@ -17,4 +17,8 @@ if (( status != 0 )); then
 fi
 webgl_player_prune_junk "${out}"
 webgl_player_complete "${out}" || { echo "WebGL player at ${out} is incomplete; log: ${log}" >&2; exit 1; }
-echo "WebGL player: ${out}"
+# What was built, for itch-push.sh: "<build number> <commit>", "-dirty" on the commit if the tree had changes.
+commit="$(git -C "${root}" rev-parse --short HEAD)"
+[[ -z "$(git -C "${root}" status --porcelain)" ]] || commit="${commit}-dirty"
+echo "$(tr -d '[:space:]' <"${root}/Assets/_Project/Resources/BuildNumber.txt") ${commit}" >"${out}.version"
+echo "WebGL player: ${out} (build $(cut -d' ' -f1 "${out}.version"))"

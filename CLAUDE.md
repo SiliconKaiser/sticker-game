@@ -130,6 +130,7 @@ scripts/screenshot.sh --frames 30,300 --scene Assets/Scenes/Other.unity
 scripts/build-webgl.sh            # WebGL build → local/build/webgl (several minutes)
 scripts/web.sh publish            # serve it at http://<server>:<port>/ (the project's own port)
 scripts/web.sh list | rollback | status
+scripts/itch-push.sh [--dry-run]  # upload that WebGL build to itch.io (scripts/itch-page.txt, html5); only when Fabian asks
 ```
 
 Other projects on the server are worked on in parallel, each by its own session. Their jobs, builds and web servers
