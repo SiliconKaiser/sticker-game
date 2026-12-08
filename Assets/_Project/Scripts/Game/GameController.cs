@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using StickerGame.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -168,7 +169,18 @@ namespace StickerGame.Game
 
                 Scenarios.Run(scenario, this);
             }
+            // On the web, the page's loading screen stays up until now: the first frame of the title screen is drawn.
+            yield return null;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            LoadingDone();
+#endif
         }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        /// <summary>Takes the web page's loading screen down (Plugins/WebGL/Loading.jslib).</summary>
+        [DllImport("__Internal")]
+        static extern void LoadingDone();
+#endif
 
         void OnDestroy()
         {
@@ -1165,7 +1177,7 @@ namespace StickerGame.Game
             EnsureStyles();
             if (!_ready)
             {
-                GUI.Label(new Rect(0, 0, Screen.width, Screen.height), "Loading...", _big);
+                GUI.Label(new Rect(0, 0, Screen.width, Screen.height), "Brushing off the dust...", _big);
                 return;
             }
 
