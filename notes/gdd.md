@@ -200,8 +200,8 @@ Goal: prove the core loop and get real numbers for pacing.
   grade lifts saturation by a quarter. Props and textures are free Poly Haven assets (`tools/props`).
 - **One mural strip** (`notes/mural.md`), 1.2 m tall at 0.75–1.95 m, running around all four walls from the door
   frame to the south-east corner, continuing around the corners; no piece crosses a corner. A **gilt frame** runs
-  along the band's top and bottom edges (a slim reeded moulding with a twisted rope, ~10 cm wide, standing ~3 cm
-  proud of the picture, from Poly Haven's Ornate Mirror 01): the **pieces along those edges carry it**, each its own
+  along the band's top and bottom edges (a slim reeded moulding with a twisted rope, ~7 cm wide, on a plain base
+  so its inner lip is flush with the picture, standing ~2 cm proud of it; from Poly Haven's Ornate Mirror 01): the **pieces along those edges carry it**, each its own
   stretch, so the frame builds up as they go in and is whole, without a seam, once they're all placed; edge pieces
   stand out on the floor like a jigsaw's straight-edged pieces. At the room's corners the walls' frames meet in
   mitres. Misplaced stickers can still go on the wall where the frame goes (it's drawn over them). A 4 × 4 cm oak rail stands in every corner from floor to

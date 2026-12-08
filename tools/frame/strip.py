@@ -119,8 +119,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("gltf", type=Path)
     ap.add_argument("--out", type=Path, default=Path("Assets/_Project/Resources/Frame"))
-    ap.add_argument("--width", type=float, default=None,
-                    help="the frame's width on the wall (m); default: as wide as makes its inner lip as high as a piece is thick")
+    ap.add_argument("--width", type=float, default=0.067,
+                    help="the frame's width on the wall (m); it's raised on a plain base so its inner lip is as high as a "
+                         "piece is thick (flush with the picture)")
     ap.add_argument("--piece", type=float, default=0.04, help="a piece's thickness (m), Room.PieceThickness")
     ap.add_argument("--repeats", type=int, default=0, help="rope repeats per tile (default: about 6 cm of model)")
     ap.add_argument("--preview", type=Path, default=None, help="also write a preview PNG of the tile here")
@@ -228,19 +229,28 @@ def main():
     inner_x = SIDE_X[1]
     lip = max(max(a[0][2], b[0][2]) for a, b in pts if max(a[0][0], b[0][0]) > inner_x - 0.0005)
     model_width = inner_x - min(min(a[0][0], b[0][0]) for a, b in pts)
-    scale = args.width / model_width if args.width else args.piece / lip
+    scale = args.width / model_width
+    lift = args.piece - lip * scale
+    if lift < 0:
+        raise SystemExit(f"at {args.width} m wide the lip stands {-lift * 1000:.1f} mm proud of the picture: make it narrower")
     print(f"model: {model_width * 1000:.1f} mm wide, lip {lip * 1000:.1f} mm; scale {scale:.2f}: "
-          f"{model_width * scale * 1000:.0f} mm wide, {max(max(a[0][2], b[0][2]) for a, b in pts) * scale * 1000:.0f} mm deep, "
+          f"{model_width * scale * 1000:.0f} mm wide, {(max(max(a[0][2], b[0][2]) for a, b in pts) * scale + lift) * 1000:.0f} mm deep "
+          f"(on a {lift * 1000:.1f} mm base), "
           f"tile {tile_m * scale * 1000:.1f} mm ({repeats} repeats), {cols}x{rows} px")
 
     def game(p):
-        return ((inner_x - p[0]) * scale, p[2] * scale)
+        return ((inner_x - p[0]) * scale, p[2] * scale + lift)
     seg_out = []
     for i, (a, b) in enumerate(pts):
         ca, cb = game(a[0]), game(b[0])
         # Profile normal in (c, h): the model's normal's x flips (c runs toward -x).
         na, nb = (-a[2][0], a[2][2]), (-b[2][0], b[2][2])
         seg_out.append((ca, cb, na, nb, cum[i] / total, cum[i + 1] / total))
+    if lift > 1e-5:
+        # The base: the outer and inner faces carried down to the wall.
+        first, last = seg_out[0], seg_out[-1]
+        seg_out.insert(0, ((first[0][0], 0.0), first[0], first[2], first[2], first[4], first[4]))
+        seg_out.append((last[1], (last[1][0], 0.0), last[3], last[3], last[5], last[5]))
     # The cap: the profile closed along the wall (h = 0).
     outline = [seg_out[0][0]] + [s[1] for s in seg_out]
     poly = []
