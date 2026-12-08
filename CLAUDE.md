@@ -76,7 +76,7 @@ by an overlay camera over the room).
   ~30 min on the CPU, `tools/cutter/semantic.py`), then `tools/cutter/export.py`; see `notes/cutter.md`. Per wall,
   `Assets/_Project/Resources/Murals/<wall>-image.bytes` (JPEG), `-labels.bytes` (PNG label map), `-cells.bytes`
   (the core's cell grid) and `-outlines.bytes` (each piece's polygon, `tools/cutter/outlines.py`), read at runtime.
-- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|hint-edge|near|blocked|blocked-join|join|inspect|hand|progress|complete|stick|offband|offband-wide|pickup|corner|pinned|toss|pickup-frame|curl|window|room-a|room-b|trim|door|side|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|hand-down|hand-long|hand-long-turned|down|hand-pad|seams|under-table|floor-corner-0..3> -seed N`.
+- Screenshot setups: `scripts/screenshot.sh -- -scenario <start|hint|hint-edge|near|blocked|blocked-join|join|inspect|hand|progress|complete|complete-all|cycle-hint|cycle-hint-pad|drop-down|stick|offband|offband-wide|pickup|corner|pinned|toss|pickup-frame|curl|window|room-a|room-b|trim|door|side|paused|settings|settings-audio|settings-graphics|reset-confirm|reset|debug|floor|intro|hand-wall|hand-down|hand-long|hand-long-turned|down|hand-pad|seams|under-table|floor-corner-0..3> -seed N`.
 
 ## How this project is synced
 

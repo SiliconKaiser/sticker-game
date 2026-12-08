@@ -73,9 +73,12 @@ The full notes are in Fabian's playtest write-up. These are the points to act on
 
 - **More (or unlimited) hand slots:** James wished for infinite slots. Weigh against "Hold slots as an upgrade" in
   the GDD's ideas.
-- **Saving the game.**
+- **Saving the game** (Fabian wants it, December 2026): the room's state (every piece's place, the hand) kept between
+  visits, in PlayerPrefs like the settings (the browser's storage on the web).
 - **Upgrade: find a spot's piece.** Click a spot on the wall and the game highlights the piece that belongs there,
   wherever it lies in the room.
+- **A better sound for taking a piece off the wall.** It still plays `peel` (a gaffer tape being pulled off, see
+  `audio.md`), from when the pieces were stickers; the pieces are wooden slabs now.
 - **Web frame rate** wasn't smooth on a slow computer (itch.io build). Not urgent.
 
 ## Later

@@ -55,6 +55,14 @@ namespace StickerGame.Game
         const float ResumeClickGrace = 0.25f;
         /// <summary>A dropped item starts this far out along the view (closer if something's right in front).</summary>
         const float DropDistance = 0.5f;
+        /// <summary>
+        /// Looking down, a dropped item starts at least this far out from the eye, measured flat (clear of the body);
+        /// the view's line reaches farther, up to MaxDropDistance, and an item seen straight down starts ahead of it.
+        /// </summary>
+        const float DropReach = 0.4f;
+        const float MaxDropDistance = 0.85f;
+        /// <summary>A throw leaves at most this far below level (degrees), however far down the player looks.</summary>
+        const float MaxTossDip = 25f;
         /// <summary>The most a thrown item spins as it leaves the hand (rad/s).</summary>
         const float TossSpin = 1.2f;
         /// <summary>
@@ -127,6 +135,10 @@ namespace StickerGame.Game
         int _rotations;
         const int RotateHintUntil = 3;
         float _rotateHintAlpha;
+        /// <summary>Switches between held items so far; with two or more held, the cycle hint shows until there have been CycleHintUntil.</summary>
+        int _cycles;
+        const int CycleHintUntil = 2;
+        float _cycleHintAlpha;
         /// <summary>When play last asked for the mouse; the browser may take a moment to capture it.</summary>
         float _lockRequestedAt = float.NegativeInfinity;
         /// <summary>Seconds into the intro; negative when it isn't showing.</summary>
@@ -791,7 +803,10 @@ namespace StickerGame.Game
             if (Mathf.Abs(scroll) > 0.01f)
                 _session.Cycle(scroll > 0 ? -1 : 1);
             if (_session.SelectedSlot != before)
+            {
                 _sfx.Play("cycle", 0.6f);
+                _cycles++;
+            }
         }
 
         Target Aim()
@@ -990,14 +1005,29 @@ namespace StickerGame.Game
             Transform eye = _player.Camera.transform;
             int group = _session.Release();
             // It leaves from the middle of the view, not from the stack: the throw reads better from where the player
-            // looks. Something right in front (a wall) brings the start closer.
-            float distance = DropDistance;
-            if (Physics.Raycast(eye.position, eye.forward, out RaycastHit hit, DropDistance + 0.15f, ~(1 << PlayerRig.HeldLayer),
-                    QueryTriggerInteraction.Ignore))
-                distance = Mathf.Clamp(hit.distance - 0.15f, 0.12f, DropDistance);
+            // looks. Looking down, that line is followed farther, and the start is moved ahead, so it stays clear of
+            // the body (DropReach, measured flat) and the throw goes out into the room rather than down at the feet.
+            Vector3 ahead = Vector3.ProjectOnPlane(_player.transform.forward, Vector3.up).normalized;
+            float level = Vector3.Dot(eye.forward, ahead); // cos of the view's angle below (or above) level
+            float along = Mathf.Clamp(DropReach / Mathf.Max(level, 0.01f), DropDistance, MaxDropDistance);
+            Vector3 start = eye.position + eye.forward * along;
+            float flat = Vector3.Dot(start - eye.position, ahead);
+            if (flat < DropReach)
+                start += ahead * (DropReach - flat);
+            // Something in the way (a wall, the table) brings the start closer; the player's own body doesn't (a ray
+            // looking down passes through it).
+            Vector3 toStart = start - eye.position;
+            float clear = toStart.magnitude;
+            foreach (RaycastHit hit in Physics.RaycastAll(eye.position, toStart.normalized, clear + 0.15f,
+                         ~(1 << PlayerRig.HeldLayer), QueryTriggerInteraction.Ignore))
+                if (hit.collider != _player.Controller)
+                    clear = Mathf.Min(clear, Mathf.Max(hit.distance - 0.15f, 0.12f));
+            start = eye.position + toStart.normalized * clear;
             Quaternion facing = eye.rotation * Quaternion.Euler(0f, 0f, 90f * _session.GetGroup(group).Rotation);
+            float dip = Mathf.Min(Vector3.Angle(ahead, eye.forward) * (eye.forward.y < 0f ? 1f : 0f), MaxTossDip);
+            Vector3 throwDirection = eye.forward.y < 0f ? Quaternion.AngleAxis(dip, Vector3.Cross(Vector3.up, ahead)) * ahead : eye.forward;
             // A slight random spin (up to TossSpin rad/s about any axis), so no two throws fly quite alike.
-            _views.Toss(group, eye.position + eye.forward * distance, facing, eye.forward * 2.4f + Vector3.up * 1.2f + _player.Velocity,
+            _views.Toss(group, start, facing, throwDirection * 2.4f + Vector3.up * 1.2f + _player.Velocity,
                 UnityEngine.Random.insideUnitSphere * TossSpin);
             _sfx.Play("toss", 0.7f);
         }
@@ -1162,7 +1192,7 @@ namespace StickerGame.Game
             if (!paused)
                 Reticle.Draw(_reticle, new Vector2(Screen.width / 2f, Screen.height / 2f), scale, Time.time, Time.time - _reticleSince);
             DrawProgress(scale);
-            DrawRotateHint(scale, paused);
+            DrawHints(scale, paused);
 
             float y = 60 * scale;
             foreach ((string text, float until) in _toasts.Where(t => t.Until > Time.time))
@@ -1198,22 +1228,42 @@ namespace StickerGame.Game
         }
 
         /// <summary>
-        /// "Press Q or E to rotate" (or the controller's buttons, whichever was used last) under the crosshair while a
-        /// piece is held, until the player has rotated a few times. Fades in and out.
+        /// Under the crosshair, fading in and out, naming the keys or the controller's buttons (whichever was used
+        /// last): "Press Q or E to rotate" while a piece is held, until the player has rotated a few times, and below
+        /// it "Press Z or X to switch pieces" once two or more items are held, until the player has switched a few
+        /// times.
         /// </summary>
-        void DrawRotateHint(float scale, bool paused)
+        void DrawHints(float scale, bool paused)
         {
-            bool show = !paused && !_inspecting && _session.SelectedSlot >= 0 && _rotations < RotateHintUntil;
+            bool playing = !paused && !_inspecting;
+            bool rotate = playing && _session.SelectedSlot >= 0 && _rotations < RotateHintUntil;
+            bool cycle = playing && _session.Hand.Count >= 2 && _cycles < CycleHintUntil;
             if (Event.current.type == EventType.Repaint)
-                _rotateHintAlpha = Mathf.MoveTowards(_rotateHintAlpha, show ? 1f : 0f, Time.unscaledDeltaTime * 3f);
-            if (_rotateHintAlpha <= 0f)
+            {
+                _rotateHintAlpha = Mathf.MoveTowards(_rotateHintAlpha, rotate ? 1f : 0f, Time.unscaledDeltaTime * 3f);
+                _cycleHintAlpha = Mathf.MoveTowards(_cycleHintAlpha, cycle ? 1f : 0f, Time.unscaledDeltaTime * 3f);
+            }
+            float y = Screen.height * 0.72f;
+            DrawHint(y, scale, _rotateHintAlpha, $"Press {HintKeys("Rotate")} to rotate");
+            DrawHint(y + 44f * scale * _rotateHintAlpha, scale, _cycleHintAlpha, $"Press {HintKeys("Cycle pieces")} to switch pieces");
+        }
+
+        void DrawHint(float y, float scale, float alpha, string text)
+        {
+            if (alpha <= 0f)
                 return;
-            (string _, string keyboard, string pad) = Controls.Map.First(m => m.Action == "Rotate");
-            string keys = string.Join(" or ", (_usingPad ? pad : keyboard).Split('·').Select(k => k.Trim()));
             Color color = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, _rotateHintAlpha);
-            Shadowed(new Rect(0, Screen.height * 0.72f, Screen.width, 40 * scale), $"Press {keys} to rotate", _big);
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            Shadowed(new Rect(0, y, Screen.width, 40 * scale), text, _big);
             GUI.color = color;
+        }
+
+        /// <summary>An action's first binding on the device used last, as "Q or E" (from <see cref="Controls.Map"/>).</summary>
+        string HintKeys(string action)
+        {
+            (string _, string keyboard, string pad) = Controls.Map.First(m => m.Action == action);
+            string first = (_usingPad ? pad : keyboard).Split('/')[0];
+            return string.Join(" or ", first.Split('·').Select(k => k.Trim()));
         }
 
         void EnsureStyles()
@@ -1426,6 +1476,22 @@ namespace StickerGame.Game
                     }
                     case "complete":
                         Complete(game);
+                        break;
+                    case "complete-all": // every other section done first, then the last one: the end of the game
+                        PlaceConnected(game, p => p.Section != 6);
+                        game._toasts.Clear();
+                        Complete(game);
+                        break;
+                    case "drop-down": // a piece thrown while looking almost straight down, as the player's right click does
+                        Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.5f)), rotation: 0);
+                        game._player.SetPose(new Vector3(game._room.Width / 2f - 1.2f, 0f, 1.2f), 0f, 75f);
+                        game.Drop();
+                        break;
+                    case "cycle-hint": // two pieces held: the rotate and switch hints, keys (or -pad: the controller's)
+                    case "cycle-hint-pad":
+                        AimHeldAtOwnSpot(game, wall: 2, offset: new Vector2(0.3f, 0.2f));
+                        Hold(game, LoosePieceNear(game, 1, new Vector2(0.5f, 0.5f)), rotation: 0);
+                        game._usingPad = name.EndsWith("-pad");
                         break;
                     case "stick":
                         game.StartCoroutine(StickAfterCarrying(game));

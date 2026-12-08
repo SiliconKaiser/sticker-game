@@ -167,6 +167,8 @@ namespace StickerGame.Game
                         case Tab.Graphics:
                             items.Add(Slider("Field of view", Settings.MinFieldOfView, Settings.MaxFieldOfView, 1f,
                                 () => _settings.FieldOfView, v => _settings.FieldOfView = v, v => $"{v:F0}°"));
+                            // Not a saved setting: it's the window's (or the browser's) state, which Esc also leaves.
+                            items.Add(Toggle("Full screen", () => Screen.fullScreen, on => Screen.fullScreen = on));
                             break;
                         case Tab.Audio:
                             items.Add(Slider("Music", 0f, 1f, 0.05f, () => _settings.MusicVolume,
