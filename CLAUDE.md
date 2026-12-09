@@ -133,6 +133,13 @@ scripts/web.sh list | rollback | status
 scripts/itch-push.sh [--dry-run]  # upload that WebGL build to itch.io (scripts/itch-page.txt, html5); only when Fabian asks
 ```
 
+**Releasing to itch.io** (only when Fabian asks for that upload): commit everything, build with
+`scripts/build-webgl.sh` (without `--fullscreen-toggle`: itch.io has its own full-screen button), check with
+`scripts/itch-push.sh --dry-run`, then run `scripts/itch-push.sh`. It pushes to the `html5` channel of the page in
+`scripts/itch-page.txt`, labelled with the build number, waits until itch.io has processed it and prints the page's
+URL. Use the script, not `butler push` directly, and report the page, channel and build number. The page's settings
+are Fabian's, on the itch.io website.
+
 Other projects on the server are worked on in parallel, each by its own session. Their jobs, builds and web servers
 are independent of this one: never touch another project's files or services.
 
